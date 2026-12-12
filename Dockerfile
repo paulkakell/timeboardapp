@@ -1,4 +1,4 @@
-FROM python:3.13-slim@sha256:7c61056e61ac89e852de05f3dc6fa51a6dd2181797bceed46aa725dd7cb2cd3b
+FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
 LABEL org.opencontainers.image.version="00.14.01" \
       org.opencontainers.image.source="https://github.com/paulkakell/timeboardapp" \
