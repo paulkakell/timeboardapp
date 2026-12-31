@@ -2228,10 +2228,11 @@ async def profile_notifications_post(request: Request, db: Session = Depends(get
             if headers_raw:
                 try:
                     hdrs = json.loads(headers_raw)
-                    if isinstance(hdrs, dict):
-                        cfg["headers"] = hdrs
-                except Exception:
-                    pass
+                except json.JSONDecodeError:
+                    raise ValueError("Custom headers must be a JSON object") from None
+                if not isinstance(hdrs, dict) or not all(isinstance(v, str) for v in hdrs.values()):
+                    raise ValueError("Custom headers must be a JSON object with string values")
+                cfg["headers"] = hdrs
             return cfg
 
         if st == CHANNEL_WNS:
@@ -2992,7 +2993,11 @@ def admin_database_import(request: Request, file: UploadFile, db: Session = Depe
         finally:
             bdb.close()
     except Exception:
-        logger.exception("Failed to create pre-import IMPORT backup")
+        logger.error("Could not create a complete pre-import backup. Import cancelled.")
+        return PlainTextResponse(
+            "Import cancelled. Check backup storage and database access before retrying.",
+            status_code=503,
+        )
 
     # Parse uploaded JSON.
     try:
@@ -3052,12 +3057,9 @@ def admin_database_import(request: Request, file: UploadFile, db: Session = Depe
 
     try:
         import_db_json(db, payload, replace=True)
-    except Exception as e:
-        # Reset the session transaction so the UI can continue to function.
-        try:
-            db.rollback()
-        except Exception:
-            pass
+    except Exception:
+        # Database exception text may contain raw notification credentials.
+        db.rollback()
         return templates.TemplateResponse(
             request,
             "db_admin.html",
@@ -3065,7 +3067,7 @@ def admin_database_import(request: Request, file: UploadFile, db: Session = Depe
                 request,
                 user,
                 db=db,
-                errors=[f"Import failed: {e}"],
+                errors=["Import failed. No changes were saved. Check the backup structure and retry."],
                 warnings=warnings_all,
                 error=None,
                 success=None,
@@ -3088,11 +3090,7 @@ def admin_database_import(request: Request, file: UploadFile, db: Session = Depe
             logger.exception("Failed to reconfigure scheduler after import")
 
     # Import replaces the database; clear the session to avoid user-id drift.
-    try:
-        request.session.clear()
-    except Exception:
-        pass
-
+    request.session.clear()
     return _redirect("/login?success=import")
 
 

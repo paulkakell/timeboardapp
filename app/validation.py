@@ -158,19 +158,13 @@ class ValidationReport:
 
 
 def _known_secret_values() -> list[str]:
-    values: list[str] = []
-    try:
-        settings = get_settings()
-        values.extend(
-            [
-                settings.security.session_secret,
-                settings.security.jwt_secret,
-                getattr(settings.email, "smtp_password", ""),
-                getattr(settings.email, "sendgrid_api_key", ""),
-            ]
-        )
-    except Exception:
-        pass
+    settings = get_settings()
+    values = [
+        settings.security.session_secret,
+        settings.security.jwt_secret,
+        getattr(settings.email, "smtp_password", ""),
+        getattr(settings.email, "sendgrid_api_key", ""),
+    ]
     return [str(v) for v in values if isinstance(v, str) and len(str(v)) >= 6]
 
 
@@ -178,7 +172,11 @@ def redact_validation_text(text_value: str) -> str:
     """Redact credentials from validation logs before display or storage."""
 
     out = str(text_value or "")
-    for secret_value in _known_secret_values():
+    try:
+        values = _known_secret_values()
+    except Exception:
+        return "<redacted: validation settings unavailable>"
+    for secret_value in values:
         out = out.replace(secret_value, "<redacted>")
 
     patterns = [
@@ -378,8 +376,8 @@ def _scan_source_for_risky_patterns() -> tuple[str, str]:
         try:
             rel = path.relative_to(root)
             text_value = path.read_text(encoding="utf-8", errors="replace")
-        except Exception:
-            continue
+        except OSError:
+            return "FAIL", "Could not read all source files for validation"
         for lineno, line in enumerate(text_value.splitlines(), start=1):
             if "# nosec" in line:
                 continue

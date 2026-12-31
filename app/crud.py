@@ -1116,20 +1116,9 @@ def list_tasks(
         q = q.order_by(primary.asc(), secondary.asc(), Task.id.asc())
 
     if offset is not None:
-        try:
-            o = int(offset)
-            if o > 0:
-                q = q.offset(o)
-        except Exception:
-            pass
-
+        q = q.offset(max(0, int(offset)))
     if limit is not None:
-        try:
-            l = int(limit)
-            if l > 0:
-                q = q.limit(l)
-        except Exception:
-            pass
+        q = q.limit(max(0, int(limit)))
 
     return q.all()
 

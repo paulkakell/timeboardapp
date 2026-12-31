@@ -348,6 +348,18 @@ def _generate_notification_tag_name(*, user_id: int, service_type: str) -> str:
     return f"{NOTIFY_TAG_PREFIX}u{int(user_id)}:{st}:{token}".lower()
 
 
+def _delivery_permitted(service_type: str) -> bool:
+    """Resolve the demo policy before enabling or sending external notifications."""
+    if service_type == CHANNEL_BROWSER:
+        return True
+    try:
+        demo = get_settings().demo
+        return not (demo.enabled and demo.disable_external_apis)
+    except Exception:
+        # Settings errors may contain secrets. Do not display or log their values.
+        raise ValueError("Cannot verify outbound notification settings") from None
+
+
 def create_user_notification_service(
     db: Session,
     *,
@@ -364,14 +376,7 @@ def create_user_notification_service(
     routing_tag = notification_tag_value(routing_tag)
     tag_label = notification_tag_value(tag_label, label=True)
 
-    # Demo safety: disallow enabling external services.
-    try:
-        s = get_settings()
-        if getattr(s, "demo", None) and bool(getattr(s.demo, "enabled", False)):
-            if bool(getattr(s.demo, "disable_external_apis", True)) and st != CHANNEL_BROWSER:
-                enabled = False
-    except Exception:
-        pass
+    enabled = bool(enabled) and _delivery_permitted(st)
 
     # Create a unique tag.
     tag = None
@@ -429,23 +434,14 @@ def update_user_notification_service(
     # existing rules for older clients, while an empty string clears a field.
     new_route = notification_tag_value(routing_tag)
     new_label = notification_tag_value(tag_label, label=True)
+    if enabled is not None:
+        svc.enabled = bool(enabled) and _delivery_permitted(str(svc.service_type).lower())
     if routing_tag is not None:
         svc.routing_tag = new_route
     if tag_label is not None:
         svc.tag_label = new_label
     if name is not None:
         svc.name = str(name).strip() if str(name).strip() else None
-    if enabled is not None:
-        desired = bool(enabled)
-        # Demo safety: disallow enabling external services.
-        try:
-            s = get_settings()
-            if getattr(s, "demo", None) and bool(getattr(s.demo, "enabled", False)):
-                if bool(getattr(s.demo, "disable_external_apis", True)) and str(svc.service_type or "").lower() != CHANNEL_BROWSER:
-                    desired = False
-        except Exception:
-            pass
-        svc.enabled = desired
     if config is not None:
         svc.config_json = _json_dumps(config)
 
@@ -959,15 +955,8 @@ def _send_notification_via_service_impl(
     st = str(svc.service_type or "").strip().lower()
     cfg = _json_loads(svc.config_json)
 
-    # Demo safety: disable outbound integrations.
-    try:
-        s = get_settings()
-        if getattr(s, "demo", None) and bool(getattr(s.demo, "enabled", False)):
-            if bool(getattr(s.demo, "disable_external_apis", True)) and st != CHANNEL_BROWSER:
-                logger.info("Demo mode: blocked external notification send (service_type=%s svc_id=%s)", st, getattr(svc, "id", None))
-                return
-    except Exception:
-        pass
+    if not _delivery_permitted(st):
+        raise ValueError("External notification delivery is disabled in demo mode")
 
     if st == CHANNEL_BROWSER:
         # Browser notifications are delivered via SSE from NotificationEvent rows.

@@ -4,6 +4,7 @@
 
 - **BREAKING** Administrator recovery now requires hidden password prompts or protected standard input. Replace scripts using `--password`, `--print` or generated recovery passwords. First-run credentials remain in the private setup file.
 - **Security** Keep view switches local. Reject malformed durations and limit interval and times inputs to 255 characters each. Verify certificates and hostnames for SMTP STARTTLS and HTTPS notifications with a TLS 1.2 minimum.
+- **Safeguards** Stop external delivery when notification policy cannot be read. Reject incomplete notification backups and roll back failed restores.
 - **Notifications** Route services through existing task tags and display private friendly names (#15). Keep generated tags working. Preserve optional routing and label fields in SQLite and JSON backups.
 - **Subtasks** Group descendants beneath their parents, retain navigation after validation errors and expose authorized controls in desktop and mobile views (#33).
 - **Dependencies** Refresh hash-locked Python packages, the container base, browser assets and CI dependencies. Move `pip-audit` to development tooling. Run browser and vendor checks independently of Python regression tests.

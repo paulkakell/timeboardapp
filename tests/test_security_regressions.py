@@ -135,3 +135,55 @@ def test_unsafe_or_invalid_input_never_changes_or_displays_password(reset, monke
     reset.assert_not_called()
     stdout, stderr = capsys.readouterr()
     assert secret not in stdout + stderr
+
+
+def test_settings_failure_prevents_delivery_and_disclosure(monkeypatch):
+    from types import SimpleNamespace
+    from app import notifications, validation
+
+    def unavailable():
+        raise RuntimeError("sensitive configuration message")
+
+    web = Mock()
+    monkeypatch.setattr(notifications, "get_settings", unavailable)
+    monkeypatch.setattr(notifications, "_send_webhook", web)
+    monkeypatch.setattr(validation, "get_settings", unavailable)
+    svc = SimpleNamespace(service_type="webhook", config_json="{}")
+    with pytest.raises(ValueError, match="Cannot verify outbound notification settings"):
+        notifications._send_notification_via_service_impl(
+            Mock(), svc=svc, user=Mock(), title="test", message_text="test",
+            message_html=None, payload={},
+        )
+    web.assert_not_called()
+    assert notifications._delivery_permitted(notifications.CHANNEL_BROWSER)
+    assert "sensitive" not in validation.redact_validation_text("sensitive configuration message")
+
+
+def test_demo_policy_controls_service_enablement_and_delivery(monkeypatch):
+    from types import SimpleNamespace
+    from app import notifications
+
+    demo = SimpleNamespace(enabled=True, disable_external_apis=True)
+    monkeypatch.setattr(notifications, "get_settings", lambda: SimpleNamespace(demo=demo))
+    assert not notifications._delivery_permitted(notifications.CHANNEL_WEBHOOK)
+    assert notifications._delivery_permitted(notifications.CHANNEL_BROWSER)
+    demo.enabled = False
+    assert notifications._delivery_permitted(notifications.CHANNEL_WEBHOOK)
+
+
+def test_failed_safety_backup_stops_import(monkeypatch, tmp_path, caplog):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(ui, "_get_current_user", lambda request, db: SimpleNamespace(is_admin=True))
+    monkeypatch.setattr(ui, "get_auto_backup_settings", lambda db: {})
+    monkeypatch.setattr(ui, "backup_directory", lambda: tmp_path)
+    monkeypatch.setattr(ui, "SessionLocal", Mock)
+    monkeypatch.setattr(ui, "backup_database_json", Mock(side_effect=OSError("confidential detail")))
+    restore = Mock()
+    monkeypatch.setattr(ui, "import_db_json", restore)
+    upload = Mock()
+    response = ui.admin_database_import(Mock(), upload, Mock())
+    assert response.status_code == 503
+    assert "confidential detail" not in response.body.decode() + caplog.text
+    upload.file.read.assert_not_called()
+    restore.assert_not_called()

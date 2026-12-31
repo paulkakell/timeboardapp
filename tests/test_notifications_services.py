@@ -329,3 +329,62 @@ def test_notification_tag_migration_and_backup(tag_store, tmp_path):
     fresh.dispose()
     backup["user_notification_services"][0]["routing_tag"] = "two,tags"
     assert validate_import_payload(backup)[0]
+
+
+@pytest.mark.parametrize("failure", ["delete", "insert"])
+def test_notification_import_rolls_back_and_hides_secrets(tag_store, failure, caplog):
+    from sqlalchemy import text
+    from app.db_admin import export_db_json, import_db_json
+    from app.models import UserNotificationService
+
+    db, alice, _ = tag_store
+    svc = create_user_notification_service(
+        db, user_id=alice.id, service_type="browser", routing_tag="work", tag_label="Office"
+    )
+    task = _tagged_task(db, alice, "work")
+    event_id = db.query(NotificationEvent).one().id
+    original = (svc.id, task.id)
+    backup = export_db_json(db)
+    row = backup["user_notification_services"][0]
+    row["tag_label"] = "Changed"
+    row["config_json"] = '{"token":"private-test-value"}'
+    if failure == "delete":
+        db.execute(text("CREATE TRIGGER fail_restore BEFORE DELETE ON user_notification_services "
+                        "BEGIN SELECT RAISE(ABORT, 'private-test-value'); END"))
+    else:
+        db.execute(text("CREATE TRIGGER fail_restore BEFORE INSERT ON user_notification_services "
+                        "BEGIN SELECT RAISE(ABORT, 'private-test-value'); END"))
+    db.commit()
+    db.expunge_all()
+    with pytest.raises(RuntimeError, match="rolled back") as caught:
+        import_db_json(db, backup, replace=True)
+    assert "private-test-value" not in str(caught.value) + caplog.text
+    db.expire_all()
+    saved = db.query(UserNotificationService).one()
+    present = db.query(NotificationEvent).one()
+    assert (saved.id, present.task_id) == original and present.id == event_id
+    assert (saved.tag_label, saved.routing_tag) == ("Office", "work")
+    assert "private-test-value" not in saved.config_json
+
+
+def test_notification_import_rejects_duplicates_and_accepts_old_exports(tag_store):
+    from app.db_admin import export_db_json, import_db_json, validate_import_payload
+    from app.models import UserNotificationService
+
+    db, alice, _ = tag_store
+    create_user_notification_service(db, user_id=alice.id, service_type="browser", tag_label="Office")
+    backup = export_db_json(db)
+    services = backup["user_notification_services"]
+    services.append(dict(services[0]))
+    with pytest.raises(ValueError, match="duplicate notification record"):
+        import_db_json(db, backup)
+    assert db.query(UserNotificationService).one().tag_label == "Office"
+    services.pop()
+    for section in ("user_notification_channels", "user_notification_tags"):
+        backup[section] = ["malformed"]
+        assert validate_import_payload(backup)[0]
+        del backup[section]
+    del services[0]["tag_label"], services[0]["routing_tag"]
+    db.expunge_all()
+    import_db_json(db, backup)
+    assert db.query(UserNotificationService).one().tag_label is None

@@ -28,6 +28,8 @@ docker compose exec -T timeboardapp python -m app.cli reset-admin --password-std
 
 **Data.** On startup SQLite gains two optional notification service columns, `routing_tag` and `tag_label`. Existing services retain their generated tags. The notification API and JSON backup format include both settings. Review matching tasks before sending notifications to an external provider.
 
+**Backup integrity.** An import stops if its safety backup fails. The importer rejects malformed or duplicate notification records and rolls back storage failures. Older backups can omit optional notification sections. If Timeboard cannot read its outbound policy it stops external delivery until configuration is restored.
+
 ## Upgrade and verify
 
 Stop writes long enough to take a consistent backup of the full SQLite database and settings. Preserve the previous image, signing keys, environment and local Compose changes. JSON exports omit MCP authorization and retry state. Use a clean checkout with the correct private data directory.
