@@ -1,4 +1,5 @@
 """Check the deployed HTML, independently of the header generator."""
+import hashlib
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -86,6 +87,9 @@ def test_all_pages_have_accessible_mobile_controls_and_root_relative_assets():
         assert toggle["type"] == "button" and toggle["aria-expanded"] == "false", path
         assert nav["id"] and toggle["aria-controls"] == nav["id"] and "data-nav" in nav, path
         assert [img["src"] for img in header.elements("img")] == ["/assets/img/pwa-192.png"], path
-        assert [s.get("src") for s in header.elements("script")].count("/assets/js/site.js") == 1, path
+        scripts = [s.get("src", "") for s in header.elements("script")]
         styles = [s["href"] for s in header.elements("link") if s.get("rel") == "stylesheet"]
-        assert "/assets/css/styles.css" in styles, path
+        for urls, asset in ((scripts, "assets/js/site.js"), (styles, "assets/css/styles.css")):
+            digest = hashlib.sha256((SITE / asset).read_bytes()).hexdigest()[:16]
+            matches = [url for url in urls if url.partition("?")[0] == "/" + asset]
+            assert matches == [f"/{asset}?v={digest}"], path

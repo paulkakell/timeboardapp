@@ -41,6 +41,7 @@ class SiteHandler(SimpleHTTPRequestHandler):
 def check_menu(page: Page, mobile: bool) -> None:
     toggle = page.locator("header [data-nav-toggle]")
     nav = page.locator("header [data-nav]")
+    expect(page.locator("header.has-menu")).to_be_visible()
     assert page.locator("header .brand img").evaluate("img => img.naturalWidth > 0"), page.url
     if mobile:
         expect(toggle).to_be_visible()
@@ -153,7 +154,7 @@ def main():
                         expect(page.locator("header nav")).to_be_hidden()
                         print("PASS: scrollable landscape navigation")
                         # A missing script must not strand visitors on an error page.
-                        page.route("**/assets/js/site.js", lambda route: route.abort())
+                        page.route("**/assets/js/site.js*", lambda route: route.abort())
                         page.set_viewport_size({"width": 390, "height": 844})
                         response = page.goto(base + MISSING, wait_until="load")
                         assert response and response.status == 404
