@@ -49,10 +49,9 @@ def resolve_destination(url: str) -> tuple[str, str, int, list[tuple]]:
 
 
 def notification_tls_context() -> ssl.SSLContext:
-    """Use the system trust store and honor stricter runtime TLS defaults."""
+    """Use the system CA store and require TLS 1.2 or newer for notifications."""
     context = ssl.create_default_context()
-    if context.minimum_version < ssl.TLSVersion.TLSv1_2:
-        context.minimum_version = ssl.TLSVersion.TLSv1_2
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
     return context
 
 
