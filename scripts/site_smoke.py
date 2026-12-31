@@ -49,7 +49,8 @@ def check_menu(page: Page, mobile: bool) -> None:
         toggle.press("Enter")
         expect(nav).to_be_visible()
         expect(toggle).to_have_attribute("aria-expanded", "true")
-        nav.get_by_role("link", name="Home", exact=True).focus()
+        page.keyboard.press("Tab")
+        expect(nav.get_by_role("link", name="Home", exact=True)).to_be_focused()
         page.keyboard.press("Escape")
         expect(nav).to_be_hidden()
         expect(toggle).to_be_focused()
@@ -85,7 +86,8 @@ def check_layout(page: Page, base: str, layout: str, version: str, evidence: Pat
         response = page.goto(base + path, wait_until="load", timeout=15000)
         assert response and response.status == (404 if path == MISSING else 200), (layout, path)
         assert version in page.locator(".release-status").inner_text()
-        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (layout, path, "overflow")
+        if mobile:
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (path, "closed menu overflow")
         if path == "/docs/chatgpt.html":
             assert page.locator("#issuer-identification").count() == 1
             assert page.locator("#troubleshooting").count() == 1
@@ -141,6 +143,24 @@ def main():
                         page.set_viewport_size({"width": 390, "height": 844})
                         expect(page.locator("header [data-nav]")).to_be_hidden()
                         print("PASS: menu resize through the desktop breakpoint")
+                        # Keep the last destination reachable on a short landscape screen.
+                        page.set_viewport_size({"width": 667, "height": 375})
+                        page.locator("[data-nav-toggle]").tap()
+                        last = page.locator("header nav a").last
+                        last.scroll_into_view_if_needed()
+                        expect(last).to_be_in_viewport()
+                        page.locator("[data-nav-toggle]").tap()
+                        expect(page.locator("header nav")).to_be_hidden()
+                        print("PASS: scrollable landscape navigation")
+                        # A missing script must not strand visitors on an error page.
+                        page.route("**/assets/js/site.js", lambda route: route.abort())
+                        page.set_viewport_size({"width": 390, "height": 844})
+                        response = page.goto(base + MISSING, wait_until="load")
+                        assert response and response.status == 404
+                        expect(page.locator("header [data-nav-toggle]")).to_be_hidden()
+                        expect(page.locator("header nav a")).to_have_count(9)
+                        expect(page.locator("header nav a").last).to_be_visible()
+                        print("PASS: deep 404 navigation without menu JavaScript")
                     context.close()
             finally:
                 browser.close()

@@ -81,7 +81,8 @@ def test_all_pages_have_accessible_mobile_controls_and_root_relative_assets():
         toggles = [tag for tag in header.elements("button") if "data-nav-toggle" in tag]
         assert len(toggles) == 1, path
         toggle = toggles[0]
-        nav, = header.elements("nav")
+        (nav,) = header.elements("nav")
+        assert nav.get("aria-label") or nav.get("aria-labelledby"), path
         assert toggle["type"] == "button" and toggle["aria-expanded"] == "false", path
         assert nav["id"] and toggle["aria-controls"] == nav["id"] and "data-nav" in nav, path
         assert [img["src"] for img in header.elements("img")] == ["/assets/img/pwa-192.png"], path

@@ -1,8 +1,12 @@
 # Changelog
 
-## Unreleased
+## 15.00.01 - 2026-12-31
 
-- **Recurrence** Read duration values and units in one pass. Keep the 255-character limit and check decimal, compact and separated intervals ([#60](https://github.com/paulkakell/timeboardapp/pull/60)).
+- **Website** Generate one header for all pages, including the API reference and nested 404 responses. Keep the same links on desktop and mobile, with keyboard navigation, touch controls and a fallback when JavaScript is unavailable.
+- **Security** Address the 40 low-severity Bandit warnings, check all severity levels and verify the existing exceptions in a separate unfiltered scan. Remove the placeholder notification token from demo data.
+- **Reliability** Cancel an administrator purge when its safety backup fails. Roll back incomplete retention work, report validation cleanup failures and keep private details out of failure messages.
+- **Recurrence** Include the single-pass parser from [#60](https://github.com/paulkakell/timeboardapp/pull/60). Keep the 255-character limit.
+- **Upgrade** No schema change from 15.00.00. See [release notes](RELEASE_NOTES_15.00.01.md) for installation and rollback.
 
 ## 15.00.00 - 2026-12-31
 

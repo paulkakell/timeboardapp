@@ -1,7 +1,7 @@
 {
-  "version": "15.00.00",
+  "version": "15.00.01",
   "release_status": "source release",
-  "release_tag": "v15.00.00",
+  "release_tag": "v15.00.01",
   "review_date": "2026-12-31",
   "routes": [
     {
