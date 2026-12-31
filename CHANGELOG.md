@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Recurrence** Read duration values and units in one pass. Keep the 255-character limit and check decimal, compact and separated intervals ([#60](https://github.com/paulkakell/timeboardapp/pull/60)).
+
 ## 15.00.00 - 2026-12-31
 
 - **BREAKING** Administrator recovery now requires hidden password prompts or protected standard input. Replace scripts using `--password`, `--print` or generated recovery passwords. First-run credentials remain in the private setup file.

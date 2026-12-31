@@ -59,6 +59,26 @@ def test_recurrence_consumes_the_complete_input_and_enforces_a_limit():
     ) == ("fixed_clock", None, "FREQ=WEEKLY;BYDAY=TU")
 
 
+@pytest.mark.parametrize(("text", "seconds"), [
+    ("1.5H30MIN", 7200),
+    ("1 week, 2 days and 3 hrs", 788400),
+    ("1 DAY, and 0.5 h", 88200),
+    ("2 mins 30 SeCs", 150),
+    ("1" + " " * 253 + "s", 1),
+])
+def test_duration_components_and_separators(text, seconds):
+    assert parse_duration_to_seconds(text) == seconds
+
+
+@pytest.mark.parametrize("text", [
+    "1.", ".5h", "1.h", "2.5.1h", "2 hourslater", "1h,", "1h,,2m",
+    "1h and", "hours", "1d 30", "1" * 255, "9" * 254 + "w",
+])
+def test_invalid_duration_components_are_rejected(text):
+    with pytest.raises(RecurrenceError):
+        parse_duration_to_seconds(text)
+
+
 @pytest.mark.parametrize("schema", [TaskCreate, TaskUpdate, ActionCreate, ActionUpdate])
 @pytest.mark.parametrize("field", ["recurrence_interval", "recurrence_times"])
 def test_recurrence_limits_are_shared_between_clients(schema, field):

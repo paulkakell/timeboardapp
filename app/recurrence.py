@@ -11,10 +11,14 @@ from .utils.time_utils import from_local_to_utc_naive, get_app_tz, now_utc, to_l
 
 
 MAX_RECURRENCE_LENGTH = 255
-_DURATION_RE = re.compile(
-    r"(?P<value>\d+(?:\.\d+)?)\s*(?P<unit>weeks?|w|days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)",
-    re.IGNORECASE,
-)
+_DURATION_UNITS = {
+    "week": 604800, "weeks": 604800, "w": 604800,
+    "day": 86400, "days": 86400, "d": 86400,
+    "hour": 3600, "hours": 3600, "hr": 3600, "hrs": 3600, "h": 3600,
+    "minute": 60, "minutes": 60, "min": 60, "mins": 60, "m": 60,
+    "second": 1, "seconds": 1, "sec": 1, "secs": 1, "s": 1,
+}
+_INVALID_DURATION = "Invalid interval. Examples: '8h', '30m', '1d 2h', '90s', '2 weeks'"
 
 
 class RecurrenceError(ValueError):
@@ -509,42 +513,50 @@ def parse_duration_to_seconds(text: str) -> int:
     if not text or not text.strip():
         raise RecurrenceError("Interval is required")
 
-    # Consume each component from the current position only. Never search
-    # forward for a match after invalid input or silently skip malformed text.
+    # Read each token once. The cursor only moves forward and a component
+    # must include a number and a complete, recognized unit.
     text = text.strip()
     total_seconds = 0.0
     pos = 0
-    while pos < len(text):
-        m = _DURATION_RE.match(text, pos)
-        if not m:
-            raise RecurrenceError("Invalid interval. Examples: '8h', '30m', '1d 2h', '90s', '2 weeks'")
-        pos = m.end()
-        val = float(m.group("value"))
-        unit = m.group("unit").lower()
-        if unit in {"week", "weeks", "w"}:
-            total_seconds += val * 7 * 24 * 3600
-        elif unit in {"day", "days", "d"}:
-            total_seconds += val * 24 * 3600
-        elif unit in {"hour", "hours", "hr", "hrs", "h"}:
-            total_seconds += val * 3600
-        elif unit in {"minute", "minutes", "min", "mins", "m"}:
-            total_seconds += val * 60
-        elif unit in {"second", "seconds", "sec", "secs", "s"}:
-            total_seconds += val
-        else:
-            raise RecurrenceError(f"Unsupported unit: {unit}")
+    size = len(text)
+    while pos < size:
+        start = pos
+        while pos < size and text[pos].isdecimal():
+            pos += 1
+        if pos == start:
+            raise RecurrenceError(_INVALID_DURATION)
+        if pos < size and text[pos] == ".":
+            pos += 1
+            if pos == size or not text[pos].isdecimal():
+                raise RecurrenceError(_INVALID_DURATION)
+            while pos < size and text[pos].isdecimal():
+                pos += 1
+        value = float(text[start:pos])
 
-        if pos < len(text):
-            while pos < len(text) and text[pos].isspace():
+        while pos < size and text[pos].isspace():
+            pos += 1
+        start = pos
+        while pos < size and text[pos].isalpha():
+            pos += 1
+        multiplier = _DURATION_UNITS.get(text[start:pos].lower())
+        if multiplier is None:
+            raise RecurrenceError(_INVALID_DURATION)
+        total_seconds += value * multiplier
+        if pos == size:
+            break
+
+        while pos < size and text[pos].isspace():
+            pos += 1
+        if text.startswith(",", pos):
+            pos += 1
+            while pos < size and text[pos].isspace():
                 pos += 1
-            if text.startswith(",", pos):
+        if text[pos:pos + 4].lower() == "and ":
+            pos += 4
+            while pos < size and text[pos].isspace():
                 pos += 1
-            if text[pos:pos + 4].lower() == "and ":
-                pos += 4
-            while pos < len(text) and text[pos].isspace():
-                pos += 1
-            if pos == len(text):
-                raise RecurrenceError("Interval requires another duration after a separator")
+        if pos == size:
+            raise RecurrenceError("Interval requires another duration after a separator")
 
     if total_seconds >= (datetime.max - datetime.min).total_seconds():
         raise RecurrenceError("Interval is outside the supported date range")

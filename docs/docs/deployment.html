@@ -17,6 +17,8 @@ docker compose config -q
 docker compose up -d --build --force-recreate timeboardapp
 docker compose exec timeboardapp python -c 'from app.version import APP_VERSION; print(APP_VERSION)'
 curl -fsS http://127.0.0.1:8888/healthz</code></pre></div><p>The version command should report <code>15.00.00</code>. Adjust the local health-check port if your <code>PORT</code> differs. If you deploy through Portainer or another stack manager, make it rebuild from the new release and redeploy with the updated environment; reusing an old local image does not upgrade the code.</p>
+<h3>Include the duration parser update</h3>
+<p>The <a href="https://github.com/paulkakell/timeboardapp/pull/60">single-pass duration parser</a> landed after the v15.00.00 archives. To include it, select a checked revision of <code>main</code> containing that change in place of the tag above, then rebuild. No additional database migration is required. Record the commit with <code>git rev-parse HEAD</code> because the application version remains 15.00.00.</p>
 <h2>Check the upgrade</h2>
 <p>Confirm <code>/healthz</code> reports <code>15.00.00</code>. Sign in and edit a disposable recurring task. Check a previously generated notification tag, then test one ordinary tag on a controlled destination. Confirm the expected label on the dashboard. Check the recovery procedure on an isolated staging account.</p>
 <p>If you use MCP, verify that <code>/.well-known/oauth-authorization-server</code> advertises <code>authorization_response_iss_parameter_supported: true</code>. Test a new connection, refresh and disconnection. Keep existing callback overrides and the exact HTTPS origin.</p>
