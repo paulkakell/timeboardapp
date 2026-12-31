@@ -19,9 +19,32 @@ jobs:
       - name: Compile hashed runtime and development locks
         run: |
           python -m pip install pip-tools
-          sed -i -e '/^# Used by the administrator/d' -e '/^pip-audit/d' -e 's/0.142.2/0.163.2/' -e 's/2.13.5/2.14.2/' -e 's/0.0.32/0.0.36/' -e 's/2.1.1,/2.1.10,/' -e 's/2.2.0,/2.3.0,/' -e 's/0.54.0,<0.55/0.54.0,<1/' requirements.in
-          sed -i 's/playwright>=1.55/playwright>=1.64.1/' requirements-dev.in
-          echo 'pip-audit>=2.10.1,<3' >> requirements-dev.in
+          cat > requirements.in <<'RUNTIME'
+          # Runtime direct dependencies. Regenerate requirements.txt with pip-compile.
+          fastapi>=0.163.2,<1
+          pydantic>=2.14.2,<3
+          uvicorn[standard]>=0.54.0,<1
+          Jinja2>=3.1.6,<4
+          python-multipart>=0.0.36,<0.1
+          SQLAlchemy>=2.1.10,<2.2
+          argon2-cffi>=25.1.0,<26
+          PyJWT>=2.15.1,<3
+          PyYAML>=6.0.3,<7
+          APScheduler>=3.11.3,<4
+          itsdangerous>=2.2.0,<3
+          # Native MCP transport and OAuth protocol handlers (v2 API).
+          mcp>=2.3.0,<3
+          RUNTIME
+          cat > requirements-dev.in <<'DEVELOPMENT'
+          -c requirements.txt
+          pytest>=9.1.1,<10
+          bandit>=1.9.4,<2
+          httpx>=0.28.1,<0.29
+          pytest-cov>=7,<8
+          openapi-spec-validator>=0.7,<1
+          playwright>=1.64.1,<2
+          pip-audit>=2.10.1,<3
+          DEVELOPMENT
           pip-compile --upgrade --generate-hashes --strip-extras --output-file=requirements.txt requirements.in
           pip-compile --upgrade --generate-hashes --strip-extras --output-file=requirements-dev.txt requirements-dev.in
           grep '==' requirements*.txt
