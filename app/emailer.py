@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from .db import SessionLocal
 from .meta_settings import EmailConfig, get_email_settings
+from .outbound import notification_tls_context
 
 
 logger = logging.getLogger("timeboardapp.email")
@@ -203,7 +204,7 @@ def _smtp_connect(cfg: EmailConfig):
         server.ehlo()
         if bool(cfg.use_tls):
             try:
-                server.starttls()
+                server.starttls(context=notification_tls_context())
             except smtplib.SMTPNotSupportedError as e:
                 raise RuntimeError(
                     f"SMTP STARTTLS is not supported by {host}:{port} (disable 'Use STARTTLS' or use a STARTTLS-enabled port)"

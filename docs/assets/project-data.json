@@ -1,8 +1,8 @@
 {
-  "version": "00.14.01",
+  "version": "15.00.00",
   "release_status": "source release",
-  "release_tag": "v00.14.01",
-  "review_date": "2026-10-08",
+  "release_tag": "v15.00.00",
+  "review_date": "2026-12-31",
   "routes": [
     {
       "method": "GET",
@@ -218,19 +218,19 @@
   "locked_runtime_packages": [
     {
       "name": "annotated-doc",
-      "version": "0.0.5"
+      "version": "0.0.7"
     },
     {
       "name": "annotated-types",
-      "version": "0.8.0"
+      "version": "0.9.0"
     },
     {
       "name": "anyio",
-      "version": "4.15.1"
+      "version": "4.17.0"
     },
     {
       "name": "apscheduler",
-      "version": "3.11.3"
+      "version": "3.11.4"
     },
     {
       "name": "argon2-cffi",
@@ -238,55 +238,27 @@
     },
     {
       "name": "argon2-cffi-bindings",
-      "version": "26.1.0"
+      "version": "26.2.0"
     },
     {
       "name": "attrs",
       "version": "26.1.0"
     },
     {
-      "name": "boolean-py",
-      "version": "5.0"
-    },
-    {
-      "name": "cachecontrol",
-      "version": "0.14.4"
-    },
-    {
-      "name": "certifi",
-      "version": "2026.7.22"
-    },
-    {
       "name": "cffi",
       "version": "2.1.1"
     },
     {
-      "name": "charset-normalizer",
-      "version": "3.5.1"
-    },
-    {
       "name": "click",
-      "version": "8.5.0"
+      "version": "8.5.1"
     },
     {
       "name": "cryptography",
-      "version": "50.0.2"
-    },
-    {
-      "name": "cyclonedx-python-lib",
-      "version": "11.12.0"
-    },
-    {
-      "name": "defusedxml",
-      "version": "0.7.1"
+      "version": "51.0.1"
     },
     {
       "name": "fastapi",
-      "version": "0.142.2"
-    },
-    {
-      "name": "filelock",
-      "version": "4.0.4"
+      "version": "0.170.9"
     },
     {
       "name": "h11",
@@ -294,19 +266,19 @@
     },
     {
       "name": "httpcore2",
-      "version": "2.13.1"
+      "version": "2.18.4"
     },
     {
       "name": "httptools",
-      "version": "0.8.0"
+      "version": "0.9.0"
     },
     {
       "name": "httpx2",
-      "version": "2.13.1"
+      "version": "2.18.4"
     },
     {
       "name": "idna",
-      "version": "3.20"
+      "version": "3.22"
     },
     {
       "name": "itsdangerous",
@@ -325,144 +297,72 @@
       "version": "2025.9.1"
     },
     {
-      "name": "license-expression",
-      "version": "30.4.4"
-    },
-    {
-      "name": "markdown-it-py",
-      "version": "4.2.0"
-    },
-    {
       "name": "markupsafe",
-      "version": "3.0.3"
+      "version": "3.0.4"
     },
     {
       "name": "mcp",
-      "version": "2.2.0"
+      "version": "2.4.1"
     },
     {
       "name": "mcp-types",
-      "version": "2.2.0"
-    },
-    {
-      "name": "mdurl",
-      "version": "0.1.2"
-    },
-    {
-      "name": "msgpack",
-      "version": "1.2.2"
+      "version": "2.4.1"
     },
     {
       "name": "opentelemetry-api",
-      "version": "1.45.0"
-    },
-    {
-      "name": "packageurl-python",
-      "version": "0.17.6"
-    },
-    {
-      "name": "packaging",
-      "version": "26.3"
-    },
-    {
-      "name": "pip-api",
-      "version": "0.0.35"
-    },
-    {
-      "name": "pip-audit",
-      "version": "2.10.1"
-    },
-    {
-      "name": "pip-requirements-parser",
-      "version": "32.0.1"
-    },
-    {
-      "name": "platformdirs",
-      "version": "4.12.0"
-    },
-    {
-      "name": "py-serializable",
-      "version": "2.1.0"
+      "version": "1.46.2"
     },
     {
       "name": "pycparser",
-      "version": "3.0"
+      "version": "3.12"
     },
     {
       "name": "pydantic",
-      "version": "2.13.5"
+      "version": "2.14.4"
     },
     {
       "name": "pydantic-core",
-      "version": "2.46.5"
-    },
-    {
-      "name": "pygments",
-      "version": "2.21.0"
+      "version": "2.50.5"
     },
     {
       "name": "pyjwt",
       "version": "2.15.1"
     },
     {
-      "name": "pyparsing",
-      "version": "3.3.3"
-    },
-    {
       "name": "python-dotenv",
-      "version": "1.2.3"
+      "version": "1.2.5"
     },
     {
       "name": "python-multipart",
-      "version": "0.0.32"
+      "version": "0.0.37"
     },
     {
       "name": "pyyaml",
-      "version": "6.0.3"
+      "version": "6.0.5"
     },
     {
       "name": "referencing",
       "version": "0.37.0"
     },
     {
-      "name": "requests",
-      "version": "2.34.2"
-    },
-    {
-      "name": "rich",
-      "version": "15.0.0"
-    },
-    {
       "name": "rpds-py",
-      "version": "2026.6.3"
-    },
-    {
-      "name": "sortedcontainers",
-      "version": "2.4.0"
+      "version": "2026.12.2"
     },
     {
       "name": "sqlalchemy",
-      "version": "2.1.1"
+      "version": "2.1.10"
     },
     {
       "name": "sse-starlette",
-      "version": "3.5.0"
+      "version": "5.0.1"
     },
     {
       "name": "starlette",
-      "version": "1.7.0"
-    },
-    {
-      "name": "tomli",
-      "version": "2.4.1"
-    },
-    {
-      "name": "tomli-w",
-      "version": "1.2.0"
+      "version": "1.11.2"
     },
     {
       "name": "truststore",
-      "version": "0.10.4"
+      "version": "0.10.5"
     },
     {
       "name": "typing-extensions",
@@ -470,23 +370,19 @@
     },
     {
       "name": "typing-inspection",
-      "version": "0.4.4"
+      "version": "0.4.5"
     },
     {
       "name": "tzlocal",
-      "version": "5.4.4"
-    },
-    {
-      "name": "urllib3",
-      "version": "2.8.0"
+      "version": "5.4.5"
     },
     {
       "name": "uvicorn",
-      "version": "0.54.0"
+      "version": "0.58.0"
     },
     {
       "name": "uvloop",
-      "version": "0.22.1"
+      "version": "0.24.0"
     },
     {
       "name": "watchfiles",
@@ -494,12 +390,12 @@
     },
     {
       "name": "websockets",
-      "version": "17.1"
+      "version": "17.4"
     }
   ],
   "browser_packages": {
-    "bootstrap": "5.3.8",
-    "fullcalendar": "6.1.21",
-    "@popperjs/core": "2.11.8"
+    "@popperjs/core": "2.11.8",
+    "bootstrap": "5.3.9",
+    "fullcalendar": "6.1.22"
   }
 }

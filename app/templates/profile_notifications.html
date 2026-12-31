@@ -3,9 +3,33 @@
 <h1>Notifications</h1>
 
 <p class="text-muted">
-  Each notification service entry generates a tag. Add that tag to any task (in the task's tag list) to route task-change notifications to that service.
-  You can create multiple services (including multiple entries of the same type).
+  Choose a tag you already use, or type a new one. This service will notify you about changes
+  to your tasks with that tag. Its generated tag also works. Matching both sends one notification.
 </p>
+
+<datalist id="existing-task-tags">
+  {% for tag in task_tags if not tag.name.lower().startswith('notify:') %}
+    <option value="{{ tag.name }}"></option>
+  {% endfor %}
+</datalist>
+
+{% macro routing_fields(svc=none) %}
+  {% set field_id = svc.id if svc else 'new' %}
+  <div class="row mb-2">
+    <div class="col-md-6 mb-2">
+      <label class="form-label" for="routing-tag-{{ field_id }}">Task tag (optional)</label>
+      <input class="form-control" name="routing_tag" id="routing-tag-{{ field_id }}" maxlength="64"
+             list="existing-task-tags" value="{{ svc.routing_tag or '' if svc else '' }}" placeholder="e.g. finance">
+      <div class="form-text">Clear this field to use only the generated tag.</div>
+    </div>
+    <div class="col-md-6 mb-2">
+      <label class="form-label" for="tag-label-{{ field_id }}">Friendly name (optional)</label>
+      <input class="form-control" name="tag_label" id="tag-label-{{ field_id }}" maxlength="64"
+             value="{{ svc.tag_label or '' if svc else '' }}" placeholder="e.g. Household bills">
+      <div class="form-text">Only you see this name on tag badges. Use the actual tag when editing tasks.</div>
+    </div>
+  </div>
+{% endmacro %}
 
 {% if error %}
 <div class="alert alert-danger">{{ error }}</div>
@@ -20,14 +44,21 @@
       <div class="d-flex justify-content-between align-items-start">
         <div>
           <h2 class="h6 mb-1">
-            {{ svc.service_type|upper }}{% if svc.name %} — {{ svc.name }}{% endif %}
+            {{ svc.service_type|upper }}{% if svc.name %} · {{ svc.name }}{% endif %}
           </h2>
+          {% if svc.tag_label %}<div class="mb-1"><span class="badge text-bg-secondary">{{ svc.tag_label }}</span></div>{% endif %}
+          {% if svc.routing_tag %}
           <div class="text-muted small">
-            Tag: <code class="copy-to-clipboard" data-copy-text="{{ svc.tag.name }}" data-copy-feedback="copy-feedback-{{ svc.id }}" tabindex="0" role="button" aria-label="Copy tag to clipboard" title="Click to copy">{{ svc.tag.name }}</code>
+            Task tag <code class="copy-to-clipboard" data-copy-text="{{ svc.routing_tag }}" data-copy-feedback="route-feedback-{{ svc.id }}" tabindex="0" role="button" aria-label="Copy task tag" title="Click to copy">{{ svc.routing_tag }}</code>
+            <span id="route-feedback-{{ svc.id }}" class="ms-2 text-success" style="display:none;">Copied</span>
+          </div>
+          {% endif %}
+          <div class="text-muted small">
+            Generated tag <code class="copy-to-clipboard" data-copy-text="{{ svc.tag.name }}" data-copy-feedback="copy-feedback-{{ svc.id }}" tabindex="0" role="button" aria-label="Copy generated tag" title="Click to copy">{{ svc.tag.name }}</code>
             <span id="copy-feedback-{{ svc.id }}" class="ms-2 text-success" style="display:none;">Copied</span>
           </div>
         </div>
-        <form method="post" action="/profile/notifications" onsubmit="return confirm('Delete this notification service? This will also delete its generated tag and remove it from tasks.');">
+        <form method="post" action="/profile/notifications" onsubmit="return confirm('Delete this service and remove its generated tag from your tasks? Your ordinary tags will remain.');">
     <input type="hidden" name="csrf_token" value="{{ request.session.get('csrf_token', '') }}">
           <input type="hidden" name="action" value="delete">
           <input type="hidden" name="service_id" value="{{ svc.id }}">
@@ -53,6 +84,8 @@
             </div>
           </div>
         </div>
+
+        {{ routing_fields(svc) }}
 
         {% if svc.service_type == 'browser' %}
           <div class="form-text">
@@ -159,6 +192,8 @@
 <form method="post" action="/profile/notifications">
     <input type="hidden" name="csrf_token" value="{{ request.session.get('csrf_token', '') }}">
   <input type="hidden" name="action" value="create">
+
+  {{ routing_fields() }}
 
   <div class="row">
     <div class="col-md-6 mb-2">

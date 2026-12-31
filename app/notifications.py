@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Any
 from urllib import parse, request
 
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session, joinedload, sessionmaker
 
@@ -25,6 +26,7 @@ from .models import (
     NotificationEvent,
     Tag,
     Task,
+    TaskTag,
     User,
     UserNotificationChannel,
     UserNotificationService,
@@ -286,6 +288,38 @@ def _build_task_notification(*, task: Task, event_type: str) -> tuple[str, str, 
 # ---- Service entry management ------------------------------------------------------
 
 
+def notification_tag_value(value: str | None, *, label: bool = False) -> str | None:
+    """Use the same canonical tag spelling as tasks, retaining label capitalization."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.isprintable() or len(value) > 64:
+        raise ValueError("Use up to 64 printable characters for each task tag and friendly name.")
+    value = value.strip()
+    if not label:
+        value = value.lower()
+        if len(value) > 64 or "," in value or value.startswith(NOTIFY_TAG_PREFIX):
+            raise ValueError("Choose one ordinary task tag without commas or the reserved notify: prefix.")
+    return value or None
+
+
+def notification_tag_labels(db: Session, *, user_id: int) -> dict[str, str]:
+    """Return the first configured display label for each tag in this account."""
+    labels: dict[str, str] = {}
+    service = UserNotificationService
+    rows = (
+        db.query(Tag.name, service.routing_tag, service.tag_label)
+        .select_from(Tag)
+        .join(service, service.tag_id == Tag.id)
+        .filter(service.user_id == user_id, service.tag_label.is_not(None))
+        .order_by(service.id)
+    )
+    for generated, ordinary, label in rows:
+        labels[generated.lower()] = label
+        if ordinary:
+            labels.setdefault(ordinary, label)
+    return labels
+
+
 def list_user_notification_services(db: Session, *, user_id: int) -> list[UserNotificationService]:
     return (
         db.query(UserNotificationService)
@@ -314,6 +348,18 @@ def _generate_notification_tag_name(*, user_id: int, service_type: str) -> str:
     return f"{NOTIFY_TAG_PREFIX}u{int(user_id)}:{st}:{token}".lower()
 
 
+def _delivery_permitted(service_type: str) -> bool:
+    """Resolve the demo policy before enabling or sending external notifications."""
+    if service_type == CHANNEL_BROWSER:
+        return True
+    try:
+        demo = get_settings().demo
+        return not (demo.enabled and demo.disable_external_apis)
+    except Exception:
+        # Settings errors may contain secrets. Do not display or log their values.
+        raise ValueError("Cannot verify outbound notification settings") from None
+
+
 def create_user_notification_service(
     db: Session,
     *,
@@ -322,18 +368,15 @@ def create_user_notification_service(
     name: str | None = None,
     enabled: bool = True,
     config: dict | None = None,
+    routing_tag: str | None = None,
+    tag_label: str | None = None,
 ) -> UserNotificationService:
     """Create a new notification service entry and its routing tag."""
     st = _normalize_service_type(service_type)
+    routing_tag = notification_tag_value(routing_tag)
+    tag_label = notification_tag_value(tag_label, label=True)
 
-    # Demo safety: disallow enabling external services.
-    try:
-        s = get_settings()
-        if getattr(s, "demo", None) and bool(getattr(s.demo, "enabled", False)):
-            if bool(getattr(s.demo, "disable_external_apis", True)) and st != CHANNEL_BROWSER:
-                enabled = False
-    except Exception:
-        pass
+    enabled = bool(enabled) and _delivery_permitted(st)
 
     # Create a unique tag.
     tag = None
@@ -358,6 +401,8 @@ def create_user_notification_service(
         enabled=bool(enabled),
         config_json=_json_dumps(config or {}),
         tag_id=int(tag.id),
+        routing_tag=routing_tag,
+        tag_label=tag_label,
     )
     db.add(svc)
     db.commit()
@@ -373,6 +418,8 @@ def update_user_notification_service(
     name: str | None = None,
     enabled: bool | None = None,
     config: dict | None = None,
+    routing_tag: str | None = None,
+    tag_label: str | None = None,
 ) -> UserNotificationService | None:
     svc = (
         db.query(UserNotificationService)
@@ -383,19 +430,18 @@ def update_user_notification_service(
     if not svc:
         return None
 
+    # Validate both fields before changing any service state. Omission preserves
+    # existing rules for older clients, while an empty string clears a field.
+    new_route = notification_tag_value(routing_tag)
+    new_label = notification_tag_value(tag_label, label=True)
+    if enabled is not None:
+        svc.enabled = bool(enabled) and _delivery_permitted(str(svc.service_type).lower())
+    if routing_tag is not None:
+        svc.routing_tag = new_route
+    if tag_label is not None:
+        svc.tag_label = new_label
     if name is not None:
         svc.name = str(name).strip() if str(name).strip() else None
-    if enabled is not None:
-        desired = bool(enabled)
-        # Demo safety: disallow enabling external services.
-        try:
-            s = get_settings()
-            if getattr(s, "demo", None) and bool(getattr(s.demo, "enabled", False)):
-                if bool(getattr(s.demo, "disable_external_apis", True)) and str(svc.service_type or "").lower() != CHANNEL_BROWSER:
-                    desired = False
-        except Exception:
-            pass
-        svc.enabled = desired
     if config is not None:
         svc.config_json = _json_dumps(config)
 
@@ -425,10 +471,15 @@ def delete_user_notification_service(db: Session, *, user_id: int, service_id: i
         db.rollback()
         return False
 
-    # Tag deletion cascades through task_tags.
-    tag = db.query(Tag).filter(Tag.id == tag_id).first()
-    if tag:
-        db.delete(tag)
+    # Only detach this owner's generated tag. Never remove an ordinary tag
+    # or modify the tags on another person's tasks.
+    owner_tasks = select(Task.id).where(Task.user_id == user_id)
+    db.execute(TaskTag.delete().where(TaskTag.c.tag_id == tag_id, TaskTag.c.task_id.in_(owner_tasks)))
+    db.query(Tag).filter(
+        Tag.id == tag_id,
+        ~Tag.tasks.any(),
+        ~select(UserNotificationTag.tag_id).where(UserNotificationTag.tag_id == tag_id).exists(),
+    ).delete(synchronize_session=False)
 
     db.commit()
     return True
@@ -904,15 +955,8 @@ def _send_notification_via_service_impl(
     st = str(svc.service_type or "").strip().lower()
     cfg = _json_loads(svc.config_json)
 
-    # Demo safety: disable outbound integrations.
-    try:
-        s = get_settings()
-        if getattr(s, "demo", None) and bool(getattr(s.demo, "enabled", False)):
-            if bool(getattr(s.demo, "disable_external_apis", True)) and st != CHANNEL_BROWSER:
-                logger.info("Demo mode: blocked external notification send (service_type=%s svc_id=%s)", st, getattr(svc, "id", None))
-                return
-    except Exception:
-        pass
+    if not _delivery_permitted(st):
+        raise ValueError("External notification delivery is disabled in demo mode")
 
     if st == CHANNEL_BROWSER:
         # Browser notifications are delivered via SSE from NotificationEvent rows.
@@ -1131,7 +1175,7 @@ def _process_notification_send_job(job: _NotificationSendJob) -> None:
     SessionMaker = sessionmaker(bind=job.engine, autocommit=False, autoflush=False)
     db = SessionMaker()
     try:
-        ev = db.query(NotificationEvent).filter(NotificationEvent.id == int(job.event_id)).first()
+        ev = db.query(NotificationEvent).filter_by(id=int(job.event_id), user_id=int(job.user_id)).first()
         if not ev:
             return
 
@@ -1142,6 +1186,7 @@ def _process_notification_send_job(job: _NotificationSendJob) -> None:
                 db.query(UserNotificationService)
                 .options(joinedload(UserNotificationService.tag))
                 .filter(UserNotificationService.id == int(job.service_id))
+                .filter(UserNotificationService.user_id == int(job.user_id))
                 .first()
             )
             if not svc_obj:
@@ -1234,8 +1279,8 @@ def notify_task_event(
     """Send a task lifecycle notification.
 
     New model:
-      - Each notification service entry has a generated routing tag.
-      - If the task contains that tag, a notification is sent to that service.
+      - A service matches its generated tag or the owner's optional task tag.
+      - A task matching both still sends only one event per service.
 
     Legacy fallback:
       - If no services match, fall back to tag subscriptions + enabled channels.
@@ -1262,11 +1307,16 @@ def notify_task_event(
     # Find enabled services whose routing tag is present on this task.
     services: list[UserNotificationService] = []
     if tag_ids:
+        # Include tags removed by an edit, just like generated-tag routing.
+        names = select(func.lower(Tag.name)).where(Tag.id.in_(tag_ids))
         services = (
             db.query(UserNotificationService)
             .filter(UserNotificationService.user_id == int(user.id))
             .filter(UserNotificationService.enabled.is_(True))
-            .filter(UserNotificationService.tag_id.in_(sorted(tag_ids)))
+            .filter(or_(
+                UserNotificationService.tag_id.in_(tag_ids),
+                UserNotificationService.routing_tag.in_(names),
+            ))
             .order_by(UserNotificationService.id.asc())
             .all()
         )
@@ -1310,7 +1360,7 @@ def notify_task_event(
                 "id": int(svc.id),
                 "service_type": str(svc.service_type),
                 "name": svc.name,
-                "tag": (svc.tag.name if getattr(svc, "tag", None) is not None else None),
+                "tag": svc.tag.name if svc.tag_id in tag_ids else svc.routing_tag,
             }
 
             if st != CHANNEL_BROWSER:

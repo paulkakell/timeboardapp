@@ -248,7 +248,7 @@
       }
 
       arr.forEach((item) => {
-        const name = String(item && item.name ? item.name : '').trim();
+        const name = String(item && (item.label || item.name) || '').trim();
         const url = String(item && item.url ? item.url : '');
         if (!name || !url.startsWith('/dashboard?')) return;
 

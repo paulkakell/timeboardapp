@@ -48,6 +48,13 @@ def resolve_destination(url: str) -> tuple[str, str, int, list[tuple]]:
     return host, path, port, addresses
 
 
+def notification_tls_context() -> ssl.SSLContext:
+    """Use the system CA store and require TLS 1.2 or newer for notifications."""
+    context = ssl.create_default_context()
+    context.minimum_version = ssl.TLSVersion.TLSv1_2
+    return context
+
+
 class _PinnedConnection(http.client.HTTPConnection):
     def __init__(self, host: str, port: int, *, address: tuple, secure: bool, timeout: float):
         super().__init__(host, port, timeout=timeout)
@@ -61,7 +68,7 @@ class _PinnedConnection(http.client.HTTPConnection):
             sock.settimeout(self.timeout)
             sock.connect(address)  # Numeric sockaddr already validated; no second DNS lookup.
             if self.secure:
-                sock = ssl.create_default_context().wrap_socket(sock, server_hostname=self.host)
+                sock = notification_tls_context().wrap_socket(sock, server_hostname=self.host)
             self.sock = sock
         except BaseException:
             sock.close()

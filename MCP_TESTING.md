@@ -1,6 +1,6 @@
 # Native MCP setup and testing
 
-Source release 00.14.01 includes the experimental native MCP server introduced in 00.14.00 and adds RFC 9207 authorization-response issuer identification for ChatGPT callbacks. It uses the official Python MCP SDK 2.2.0, Streamable HTTP at `/mcp`, and Timeboard accounts for individual OAuth authorization. MCP is disabled by default. No OpenAI API key is needed. The release includes automated protocol and browser coverage; live ChatGPT acceptance has not been completed. Existing private GPT Actions continue to work through their separate interface.
+Source release 15.00.00 includes the experimental native MCP server introduced in 00.14.00 and retains RFC 9207 authorization-response issuer identification for ChatGPT callbacks. It uses the official Python MCP SDK pinned in `requirements.txt`, Streamable HTTP at `/mcp`, and Timeboard accounts for individual OAuth authorization. MCP is disabled by default. No OpenAI API key is needed. The release includes automated protocol and browser coverage; live ChatGPT acceptance has not been completed. Existing private GPT Actions continue to work through their separate interface.
 
 ## Enable MCP on an existing Docker deployment
 
@@ -8,12 +8,12 @@ Use the checkout containing your Dockerfile and Compose file. Before updating, t
 
 ```sh
 git fetch origin --tags
-git switch --detach v00.14.01
+git switch --detach v15.00.00
 ```
 
 To follow current `main` instead of the release tag, use `git switch main` and `git pull --ff-only origin main`. The v00.13.02 tag predates native MCP; rebuilding that tag will not add the feature. No prebuilt registry image is published by this source-release workflow. Build from the selected source checkout.
 
-With the 00.14.01 Compose file, set these entries in your existing `.env`:
+With the 15.00.00 Compose file, set these entries in your existing `.env`:
 
 ```dotenv
 TIMEBOARDAPP_BASE_URL=https://tasks.example.com
@@ -48,7 +48,7 @@ curl -fsS https://tasks.example.com/.well-known/oauth-authorization-server
 curl -i https://tasks.example.com/mcp
 ```
 
-The health response should identify 00.14.01 for this release. Both discovery requests should return HTTP 200 with JSON naming your HTTPS origin. Authorization-server metadata must include `authorization_response_iss_parameter_supported: true`. Approval, cancellation, and authorization-error callbacks include one `iss` parameter equal to the metadata issuer, including its trailing slash. The old `v00.14.00` tag does not contain this correction. An unauthenticated `/mcp` request should return **401 Unauthorized** with `WWW-Authenticate`; this is expected and confirms authentication is required. A 404 usually means MCP is disabled, the running image predates it, or the proxy is routing to the wrong application. A startup failure reports invalid settings in the container logs. Do not treat a 200 HTML proxy/login page as successful discovery.
+The health response should identify 15.00.00 for this release. Both discovery requests should return HTTP 200 with JSON naming your HTTPS origin. Authorization-server metadata must include `authorization_response_iss_parameter_supported: true`. Approval, cancellation, and authorization-error callbacks include one `iss` parameter equal to the metadata issuer, including its trailing slash. The old `v00.14.00` tag does not contain this correction. An unauthenticated `/mcp` request should return **401 Unauthorized** with `WWW-Authenticate`; this is expected and confirms authentication is required. A 404 usually means MCP is disabled, the running image predates it, or the proxy is routing to the wrong application. A startup failure reports invalid settings in the container logs. Do not treat a 200 HTML proxy/login page as successful discovery.
 
 Continue with [Connect ChatGPT](#connect-chatgpt). For an initial trial with disposable data, use the isolated deployment below instead.
 
@@ -57,7 +57,7 @@ Continue with [Connect ChatGPT](#connect-chatgpt). For an initial trial with dis
 Use synthetic tasks and users with a separate database. The standalone Compose file uses its own image tag, loopback port 18888, and data subdirectory. Docker and an HTTPS reverse proxy are prerequisites.
 
 ```sh
-git clone --branch v00.14.01 https://github.com/paulkakell/timeboardapp.git timeboardapp-mcp
+git clone --branch v15.00.00 https://github.com/paulkakell/timeboardapp.git timeboardapp-mcp
 cd timeboardapp-mcp
 export MCP_TEST_BASE_URL=https://timeboard-test.example.com
 # Match these IDs to the private data directory's owner.
@@ -78,7 +78,7 @@ For a non-container checkout, follow CONTRIBUTING.md's isolated environment setu
 
 1. In ChatGPT, open **Plugins → + → Add custom MCP server**.
 2. Supply `https://timeboard-test.example.com/mcp` as the remote MCP URL, substituting your actual hostname, choose **OAuth** with **Dynamic Client Registration (DCR)** when a registration-method choice is shown, and select **Create as a plugin**. Leave manual client credentials empty for DCR; do not use a Timeboard password, signing key, or GPT Actions token. The server publishes resource and authorization-server metadata and supports dynamic client registration. No manually copied Timeboard bearer token is needed.
-3. Version 00.14.01 implements and advertises issuer identification, which OpenAI documents as enabling the stable callback for eligible new connections. The default callback allowlist contains `https://chatgpt.com/connector_platform_oauth_redirect`. Existing connections may retain a callback-specific URI; preserve those exact URLs when changing overrides. For a regular custom Compose deployment, pass `TIMEBOARDAPP_MCP_REDIRECT_URIS` explicitly when overriding the allowlist. If your ChatGPT setup displays a different callback, copy that exact URI into `MCP_TEST_REDIRECT_URIS` or `mcp.allowed_redirect_uris` and restart before registering the client. Never configure a wildcard. Changing the allowlist can invalidate existing clients.
+3. Version 15.00.00 implements and advertises issuer identification, which OpenAI documents as enabling the stable callback for eligible new connections. The default callback allowlist contains `https://chatgpt.com/connector_platform_oauth_redirect`. Existing connections may retain a callback-specific URI; preserve those exact URLs when changing overrides. For a regular custom Compose deployment, pass `TIMEBOARDAPP_MCP_REDIRECT_URIS` explicitly when overriding the allowlist. If your ChatGPT setup displays a different callback, copy that exact URI into `MCP_TEST_REDIRECT_URIS` or `mcp.allowed_redirect_uris` and restart before registering the client. Never configure a wildcard. Changing the allowlist can invalidate existing clients.
 4. Complete the Timeboard sign-in and review the consent page. It names the account, requested permissions, and callback. Approval issues a short-lived authorization code with S256 PKCE; cancellation returns `access_denied`.
 5. Open a new conversation, select the plugin using `@`, and ask it to identify your account, list your tasks, and create one disposable task. Review write confirmations and returned results. Disconnect it in TimeboardApp through **Profile → Connected applications** and confirm further calls fail.
 
@@ -192,6 +192,6 @@ Before production use, test public HTTPS and actual ChatGPT login/refresh/discon
 
 Stop the disposable test project with `docker compose -p timeboard-mcp-test -f docker-compose.mcp-test.yml down`. To disable MCP on a regular Compose deployment, set `TIMEBOARDAPP_MCP_ENABLED=false` in `.env` and run `docker compose up -d --force-recreate timeboardapp`. Alternatively set `mcp.enabled: false` in settings YAML without a nonempty environment override, then restart the application. All MCP/OAuth/connection routes disappear; existing APIs and the website remain available. Disabling does not revoke stored grants, so revoke connections before disabling if re-enablement should require new consent.
 
-The five extra tables can remain when rolling source back to 00.13.02; the older application ignores them. Back up the full database/settings first, keep a matching source/image snapshot, and verify login and representative tasks after rollback. Rolling back source does not undo task changes made during testing. Do not run older pre-Argon2 releases against a migrated database; their separate password-storage rollback constraints still apply.
+For a rollback from 15.00.00, follow the [release rollback procedure](VERSIONING.md#rollback). The previous release, 00.14.01, supports MCP issuer identification but predates the new notification settings. Back up the entire database and settings, preserve any later task changes and check grants after a restore. Do not run older pre-Argon2 releases against a migrated database; their separate password-storage rollback constraints still apply.
 
 Dependency locks were regenerated with pip-tools 7.6.1 in an isolated Python 3.12 tooling environment using `pip-compile --generate-hashes --strip-extras --output-file=requirements.txt requirements.in`, followed by the corresponding command for `requirements-dev.in`. Installation uses both locks with `--require-hashes`. Python 3.13 and container checks remain part of repository CI.

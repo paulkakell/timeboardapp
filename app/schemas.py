@@ -6,6 +6,7 @@ from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, ConfigDict, Field
 
 from .models import RecurrenceType, Theme
+from .recurrence import MAX_RECURRENCE_LENGTH
 
 
 class Token(BaseModel):
@@ -65,6 +66,7 @@ class TaskBase(BaseModel):
     recurrence_type: str = Field(default=RecurrenceType.none.value)
     recurrence_interval: Optional[str] = Field(
         default=None,
+        max_length=MAX_RECURRENCE_LENGTH,
         description=(
             "For post_completion: a human duration like '8h', '30m', '1d 2h'. "
             "For fixed_clock: either a duration OR a calendar rule like 'Every Tuesday', 'Mon Wed Fri', "
@@ -73,6 +75,7 @@ class TaskBase(BaseModel):
     )
     recurrence_times: Optional[str] = Field(
         default=None,
+        max_length=MAX_RECURRENCE_LENGTH,
         description=(
             "For multi_slot_daily: comma-separated list of daily times like '08:00, 15:00, 23:00' "
             "(or '8:00 am, 3:00 pm'). "
@@ -95,8 +98,8 @@ class TaskUpdate(BaseModel):
     due_date: Optional[datetime] = None
 
     recurrence_type: Optional[str] = None
-    recurrence_interval: Optional[str] = None
-    recurrence_times: Optional[str] = None
+    recurrence_interval: Optional[str] = Field(default=None, max_length=MAX_RECURRENCE_LENGTH)
+    recurrence_times: Optional[str] = Field(default=None, max_length=MAX_RECURRENCE_LENGTH)
 
     tags: Optional[List[str]] = None
 
@@ -140,7 +143,18 @@ class TaskSummaryOut(BaseModel):
 # ---- Notifications (service-based) -------------------------------------------------
 
 
-class NotificationServiceBase(BaseModel):
+class NotificationRouting(BaseModel):
+    routing_tag: Optional[str] = Field(
+        default=None, max_length=64,
+        description="Additional task tag. Send an empty string to remove this rule.",
+    )
+    tag_label: Optional[str] = Field(
+        default=None, max_length=64,
+        description="Private friendly name for tag badges. An empty string clears it.",
+    )
+
+
+class NotificationServiceBase(NotificationRouting):
     service_type: str = Field(..., description="Service type, e.g. browser/email/gotify/ntfy/webhook/generic_api/wns")
     name: Optional[str] = Field(default=None, max_length=128)
     enabled: bool = Field(default=True)
@@ -151,13 +165,13 @@ class NotificationServiceCreate(NotificationServiceBase):
     pass
 
 
-class NotificationServiceUpdate(BaseModel):
+class NotificationServiceUpdate(NotificationRouting):
     name: Optional[str] = Field(default=None, max_length=128)
     enabled: Optional[bool] = None
     config: Optional[Dict[str, Any]] = None
 
 
-class NotificationServiceOut(BaseModel):
+class NotificationServiceOut(NotificationRouting):
     id: int
     user_id: int
     service_type: str

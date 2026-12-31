@@ -5,7 +5,6 @@ from .clock import utc_now
 import importlib.metadata
 import re
 import secrets
-import shutil
 import traceback
 import urllib.error
 import urllib.parse
@@ -159,19 +158,13 @@ class ValidationReport:
 
 
 def _known_secret_values() -> list[str]:
-    values: list[str] = []
-    try:
-        settings = get_settings()
-        values.extend(
-            [
-                settings.security.session_secret,
-                settings.security.jwt_secret,
-                getattr(settings.email, "smtp_password", ""),
-                getattr(settings.email, "sendgrid_api_key", ""),
-            ]
-        )
-    except Exception:
-        pass
+    settings = get_settings()
+    values = [
+        settings.security.session_secret,
+        settings.security.jwt_secret,
+        getattr(settings.email, "smtp_password", ""),
+        getattr(settings.email, "sendgrid_api_key", ""),
+    ]
     return [str(v) for v in values if isinstance(v, str) and len(str(v)) >= 6]
 
 
@@ -179,7 +172,11 @@ def redact_validation_text(text_value: str) -> str:
     """Redact credentials from validation logs before display or storage."""
 
     out = str(text_value or "")
-    for secret_value in _known_secret_values():
+    try:
+        values = _known_secret_values()
+    except Exception:
+        return "<redacted: validation settings unavailable>"
+    for secret_value in values:
         out = out.replace(secret_value, "<redacted>")
 
     patterns = [
@@ -335,29 +332,26 @@ def _normalize_package_name(name: str) -> str:
 
 
 def _check_dependency_inventory() -> tuple[str, str]:
-    required_names: list[str] = []
+    """Verify installed runtime pins. Advisory checks run independently in CI."""
     req_path = Path(__file__).resolve().parent.parent / "requirements.txt"
-    if req_path.exists():
-        for raw in req_path.read_text(encoding="utf-8").splitlines():
-            line = raw.strip()
-            if not line or line.startswith(("#", "-")):
-                continue
-            name = re.split(r"[<>=!~\[]", line, maxsplit=1)[0].strip()
-            if name:
-                required_names.append(_normalize_package_name(name))
-
+    if not req_path.is_file():
+        return "FAIL", "Runtime lockfile is missing"
+    pins = {
+        _normalize_package_name(name): version
+        for name, version in re.findall(
+            r"^([a-zA-Z0-9_.-]+)==([^\s;]+)", req_path.read_text(encoding="utf-8"), re.MULTILINE
+        )
+    }
+    if not pins:
+        return "FAIL", "No pinned dependencies found"
     installed = {
         _normalize_package_name(dist.metadata.get("Name", "")): dist.version
         for dist in importlib.metadata.distributions()
     }
-    missing = [name for name in required_names if name not in installed]
-    pip_audit_available = shutil.which("pip-audit") is not None
-    detail = f"requirements={len(required_names)}; installed_distributions={len(installed)}"
-    if missing:
-        return "FAIL", detail + "; missing=" + _safe_detail_join(missing)
-    if not pip_audit_available:
-        return "WARN", detail + "; pip-audit not installed, so CVE lookup was not executed by the in-app runner"
-    return "PASS", detail + "; pip-audit executable is available for operator CVE scans"
+    mismatched = sorted(name for name, version in pins.items() if installed.get(name) != version)
+    if mismatched:
+        return "FAIL", "Missing or different runtime versions: " + _safe_detail_join(mismatched)
+    return "PASS", f"Verified {len(pins)} runtime pins. See CI for the dependency audit."
 
 
 def _scan_source_for_risky_patterns() -> tuple[str, str]:
@@ -382,8 +376,8 @@ def _scan_source_for_risky_patterns() -> tuple[str, str]:
         try:
             rel = path.relative_to(root)
             text_value = path.read_text(encoding="utf-8", errors="replace")
-        except Exception:
-            continue
+        except OSError:
+            return "FAIL", "Could not read all source files for validation"
         for lineno, line in enumerate(text_value.splitlines(), start=1):
             if "# nosec" in line:
                 continue
@@ -788,7 +782,7 @@ def run_admin_validation(
 
     _run_check(report, "Environment", "Version metadata and DB schema version", lambda: _check_version_and_db(db))
     _run_check(report, "Environment", "Configuration sanity", _check_config_sanity)
-    _run_check(report, "Environment", "Dependency inventory and optional CVE tooling", _check_dependency_inventory)
+    _run_check(report, "Environment", "Runtime dependency versions", _check_dependency_inventory)
     _run_check(report, "Environment", "Application log file access", _check_log_files_access)
 
     _run_check(report, "Security", "Runtime secret strength", _check_settings_security, security=True)

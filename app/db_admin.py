@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .crud import normalize_email
+from .notifications import notification_tag_value
 from .models import (
     AppMeta,
     NotificationEvent,
@@ -184,7 +185,7 @@ def export_db_json(db: Session) -> Dict[str, Any]:
     for r in rows:
         assoc.append({"task_id": int(r[0]), "tag_id": int(r[1])})
 
-    # Optional tables added for notifications.
+    # The live schema includes these tables. A read error must fail the backup.
     user_notification_tags: List[Dict[str, Any]] = []
     user_notification_channels: List[Dict[str, Any]] = []
     user_notification_services: List[Dict[str, Any]] = []
@@ -200,7 +201,7 @@ def export_db_json(db: Session) -> Dict[str, Any]:
                 }
             )
     except Exception:
-        user_notification_tags = []
+        raise RuntimeError("Could not export notification settings.") from None
 
     try:
         rows = db.execute(
@@ -221,12 +222,13 @@ def export_db_json(db: Session) -> Dict[str, Any]:
                 }
             )
     except Exception:
-        user_notification_channels = []
+        raise RuntimeError("Could not export notification settings.") from None
 
     try:
         rows = db.execute(
             text(
-                "SELECT id, user_id, service_type, name, enabled, config_json, tag_id, created_at, updated_at "
+                "SELECT id, user_id, service_type, name, enabled, config_json, tag_id, created_at, updated_at, "
+                "routing_tag, tag_label "
                 "FROM user_notification_services ORDER BY user_id, id"
             )
         ).fetchall()
@@ -240,12 +242,14 @@ def export_db_json(db: Session) -> Dict[str, Any]:
                     "enabled": bool(r[4]),
                     "config_json": r[5],
                     "tag_id": int(r[6]),
+                    "routing_tag": r[9],
+                    "tag_label": r[10],
                     "created_at": _dt(r[7]) if isinstance(r[7], datetime) else (str(r[7]) if r[7] is not None else None),
                     "updated_at": _dt(r[8]) if isinstance(r[8], datetime) else (str(r[8]) if r[8] is not None else None),
                 }
             )
     except Exception:
-        user_notification_services = []
+        raise RuntimeError("Could not export notification settings.") from None
 
     return {
         "exported_at_utc": utc_now().replace(tzinfo=None).isoformat(),
@@ -354,10 +358,7 @@ def purge_all_data(
         # Association table is usually cleared via FK cascades, but delete
         # explicitly for safety (and to avoid leaving orphan rows if FK
         # enforcement is disabled).
-        try:
-            db.execute(text("DELETE FROM task_tags"))
-        except Exception:
-            pass
+        db.execute(text("DELETE FROM task_tags"))
         counts["tags"] = int(db.query(Tag).delete(synchronize_session=False) or 0)
 
         # Optionally remove users (preserving requested IDs).
@@ -663,6 +664,50 @@ def validate_import_payload(payload: Any) -> Tuple[List[str], List[str]]:
             errors.append(f"{ctx}: duplicate tag name '{name}'")
         tag_names.add(name_norm)
 
+    # Old exports can omit notification sections. Never silently drop a
+    # present section, accept an orphaned route, or echo credentials in errors.
+    for section in ("user_notification_services", "user_notification_tags", "user_notification_channels"):
+        rows = payload.get(section, [])
+        if not isinstance(rows, list):
+            errors.append(f"{section} must be a list")
+            continue
+        seen = set()
+        for index, row in enumerate(rows):
+            try:
+                if not isinstance(row, dict):
+                    raise ValueError
+                owner = int(row["user_id"])
+                if owner not in user_ids:
+                    raise ValueError
+                if section != "user_notification_channels":
+                    tag_id = int(row["tag_id"])
+                    if tag_id not in tag_ids:
+                        raise ValueError
+                if section != "user_notification_tags":
+                    kind = row["service_type" if section == "user_notification_services" else "channel_type"]
+                    if not isinstance(kind, str) or not kind.strip():
+                        raise ValueError
+                    config = row.get("config_json")
+                    if config is not None and (not isinstance(config, str) or not isinstance(json.loads(config), dict)):
+                        raise ValueError
+                    if row.get("enabled", False) not in (True, False, 0, 1):
+                        raise ValueError
+                    _parse_datetime(row.get("updated_at"), field="updated_at")
+                _parse_datetime(row.get("created_at"), field="created_at")
+                if section == "user_notification_services":
+                    notification_tag_value(row.get("routing_tag"))
+                    notification_tag_value(row.get("tag_label"), label=True)
+                    keys = {("service", int(row["id"])), ("generated_tag", tag_id)}
+                elif section == "user_notification_tags":
+                    keys = {(owner, tag_id)}
+                else:
+                    keys = {(owner, kind)}
+                if seen.intersection(keys):
+                    raise ValueError
+                seen.update(keys)
+            except (KeyError, TypeError, ValueError, OverflowError, RecursionError):
+                errors.append(f"{section}[{index}]: invalid or duplicate notification record")
+
     # ---- tasks ----
     task_ids: set[int] = set()
 
@@ -789,22 +834,10 @@ def import_db_json(db: Session, payload: Dict[str, Any], *, replace: bool = True
     try:
         if replace:
             # Delete in dependency order.
-            try:
-                db.execute(text("DELETE FROM notification_events"))
-            except Exception:
-                pass
-            try:
-                db.execute(text("DELETE FROM user_notification_services"))
-            except Exception:
-                pass
-            try:
-                db.execute(text("DELETE FROM user_notification_channels"))
-            except Exception:
-                pass
-            try:
-                db.execute(text("DELETE FROM user_notification_tags"))
-            except Exception:
-                pass
+            db.execute(text("DELETE FROM notification_events"))
+            db.execute(text("DELETE FROM user_notification_services"))
+            db.execute(text("DELETE FROM user_notification_channels"))
+            db.execute(text("DELETE FROM user_notification_tags"))
             db.execute(text("DELETE FROM task_tags"))
             db.execute(text("DELETE FROM tasks"))
             db.execute(text("DELETE FROM tags"))
@@ -852,76 +885,65 @@ def import_db_json(db: Session, payload: Dict[str, Any], *, replace: bool = True
         db.flush()
 
         # Optional: per-user notification service entries (multi-entry, routed by tag).
-        uns = payload.get("user_notification_services")
-        if isinstance(uns, list):
-            for r in uns:
-                try:
-                    db.execute(
-                        text(
-                            "INSERT OR REPLACE INTO user_notification_services(" 
-                            "id, user_id, service_type, name, enabled, config_json, tag_id, created_at, updated_at) "
-                            "VALUES (:id, :user_id, :service_type, :name, :enabled, :config_json, :tag_id, :created_at, :updated_at)"
-                        ),
-                        {
-                            "id": int(r.get("id")),
-                            "user_id": int(r.get("user_id")),
-                            "service_type": str(r.get("service_type")),
-                            "name": r.get("name"),
-                            "enabled": 1 if bool(r.get("enabled", True)) else 0,
-                            "config_json": r.get("config_json"),
-                            "tag_id": int(r.get("tag_id")),
-                            "created_at": r.get("created_at")
-                            or utc_now().replace(tzinfo=None).isoformat(),
-                            "updated_at": r.get("updated_at")
-                            or utc_now().replace(tzinfo=None).isoformat(),
-                        },
-                    )
-                except Exception:
-                    continue
+        for r in payload.get("user_notification_services", []):
+            db.execute(
+                text(
+                    "INSERT INTO user_notification_services("
+                    "id, user_id, service_type, name, enabled, config_json, tag_id, created_at, updated_at, "
+                    "routing_tag, tag_label) "
+                    "VALUES (:id, :user_id, :service_type, :name, :enabled, :config_json, :tag_id, "
+                    ":created_at, :updated_at, :routing_tag, :tag_label)"
+                ),
+                {
+                    "id": int(r.get("id")),
+                    "user_id": int(r.get("user_id")),
+                    "service_type": str(r.get("service_type")),
+                    "name": r.get("name"),
+                    "enabled": 1 if bool(r.get("enabled", True)) else 0,
+                    "config_json": r.get("config_json"),
+                    "tag_id": int(r.get("tag_id")),
+                    "routing_tag": notification_tag_value(r.get("routing_tag")),
+                    "tag_label": notification_tag_value(r.get("tag_label"), label=True),
+                    "created_at": r.get("created_at")
+                    or utc_now().replace(tzinfo=None).isoformat(),
+                    "updated_at": r.get("updated_at")
+                    or utc_now().replace(tzinfo=None).isoformat(),
+                },
+            )
 
         # Optional: per-user notification subscriptions/channels (added after v00.01.02).
-        unt = payload.get("user_notification_tags")
-        if isinstance(unt, list):
-            for r in unt:
-                try:
-                    db.execute(
-                        text(
-                            "INSERT OR IGNORE INTO user_notification_tags(user_id, tag_id, created_at) "
-                            "VALUES (:user_id, :tag_id, :created_at)"
-                        ),
-                        {
-                            "user_id": int(r.get("user_id")),
-                            "tag_id": int(r.get("tag_id")),
-                            "created_at": r.get("created_at")
-                            or utc_now().replace(tzinfo=None).isoformat(),
-                        },
-                    )
-                except Exception:
-                    continue
+        for r in payload.get("user_notification_tags", []):
+            db.execute(
+                text(
+                    "INSERT INTO user_notification_tags(user_id, tag_id, created_at) "
+                    "VALUES (:user_id, :tag_id, :created_at)"
+                ),
+                {
+                    "user_id": int(r.get("user_id")),
+                    "tag_id": int(r.get("tag_id")),
+                    "created_at": r.get("created_at")
+                    or utc_now().replace(tzinfo=None).isoformat(),
+                },
+            )
 
-        unc = payload.get("user_notification_channels")
-        if isinstance(unc, list):
-            for r in unc:
-                try:
-                    db.execute(
-                        text(
-                            "INSERT OR REPLACE INTO user_notification_channels(" 
-                            "user_id, channel_type, enabled, config_json, created_at, updated_at) "
-                            "VALUES (:user_id, :channel_type, :enabled, :config_json, :created_at, :updated_at)"
-                        ),
-                        {
-                            "user_id": int(r.get("user_id")),
-                            "channel_type": str(r.get("channel_type")),
-                            "enabled": 1 if bool(r.get("enabled")) else 0,
-                            "config_json": r.get("config_json"),
-                            "created_at": r.get("created_at")
-                            or utc_now().replace(tzinfo=None).isoformat(),
-                            "updated_at": r.get("updated_at")
-                            or utc_now().replace(tzinfo=None).isoformat(),
-                        },
-                    )
-                except Exception:
-                    continue
+        for r in payload.get("user_notification_channels", []):
+            db.execute(
+                text(
+                    "INSERT INTO user_notification_channels("
+                    "user_id, channel_type, enabled, config_json, created_at, updated_at) "
+                    "VALUES (:user_id, :channel_type, :enabled, :config_json, :created_at, :updated_at)"
+                ),
+                {
+                    "user_id": int(r.get("user_id")),
+                    "channel_type": str(r.get("channel_type")),
+                    "enabled": 1 if bool(r.get("enabled")) else 0,
+                    "config_json": r.get("config_json"),
+                    "created_at": r.get("created_at")
+                    or utc_now().replace(tzinfo=None).isoformat(),
+                    "updated_at": r.get("updated_at")
+                    or utc_now().replace(tzinfo=None).isoformat(),
+                },
+            )
 
         # Insert tasks
         for t in tasks:
@@ -977,4 +999,5 @@ def import_db_json(db: Session, payload: Dict[str, Any], *, replace: bool = True
 
     except Exception:
         db.rollback()
-        raise
+        # Driver messages may include bound notification secrets and user hashes.
+        raise RuntimeError("Database import failed. Changes were rolled back.") from None

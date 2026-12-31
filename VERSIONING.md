@@ -2,9 +2,9 @@
 
 ## Version identity
 
-`app/version.py:APP_VERSION` is the authoritative application version. Display it as `xx.xx.xx` (release.feature.fix) and tag it as `vxx.xx.xx`. Patch release `00.14.01` incorporates PR #38: RFC 9207 OAuth issuer identification, regression coverage, and updated application help and website guides. The previous published release is `00.14.00`, which introduced experimental native MCP and per-user OAuth. MCP stays disabled by default; existing private GPT Actions remain available. See `RELEASE_NOTES_00.14.01.md` and `MCP_TESTING.md` for enablement, migration, and acceptance limits.
+The authoritative version is `APP_VERSION` in `app/version.py`. Use two digits for each component (release.feature.fix). This release advances directly from `00.14.01` to `15.00.00`. Its Git tag is `v15.00.00`. The npm manifests use the equivalent unpadded `15.0.0`.
 
-While the release component is `00`, feature updates may include documented breaking changes; a patch must not introduce new compatibility breaks. Advancing the release component is an explicitly planned release-line change. This padded project format is not strict SemVer syntax. npm requires the unpadded equivalent: `00.14.01` maps to `0.14.1`. Both npm manifest roots must agree; vendored dependency versions remain unchanged by an application version bump.
+A change to the release component can introduce breaking behavior. Document migration and rollback steps with the change. A feature release adds compatible capabilities and a fix release preserves the interface. See the [15.00.00 release notes](RELEASE_NOTES_15.00.00.md) for the administrator recovery change, notification fields and recurrence limits.
 
 ## Prepare a release
 
@@ -39,6 +39,10 @@ and its safety tests remain in source. Current numbered patches use the normal
 checked main-branch release process, not the preview publisher.
 
 ## Rollback
+
+For 15.00.00, preserve the 00.14.01 image and a consistent backup of the full SQLite database, settings, environment and signing keys. The upgrade adds optional notification routing and display fields. The earlier code cannot use those settings. Before reverting, stop writes and preserve a second snapshot so recent changes can be reconciled. Restore the earlier image and matching state together, then check login, task schedules and notification routing. Reverting the database may also undo password changes and revocations. Review credentials and active connections before reopening access.
+
+### Earlier releases
 
 For 00.14.01, retain the 00.14.00 image and consistent database/settings backup.
 There is no additional schema migration or signing-key change. A rollback removes

@@ -94,5 +94,5 @@ def test_preview_publication_job_is_retired_before_main_merge(publisher):
     job = workflow["jobs"]["release"]
     assert "github.ref == 'refs/heads/main'" in job["if"]
     assert "needs.release-intent.outputs.publish == 'true'" in job["if"]
-    assert set(job["needs"]) == {"regression", "container", "release-intent"}
+    assert set(job["needs"]) == {"regression", "browser", "container", "release-intent"}
     assert not publisher.TAG.startswith("v")
