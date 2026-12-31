@@ -139,11 +139,11 @@
           <a class="text-muted" href="{{ project_site_url }}" target="_blank" rel="noopener">Website</a>
           <a class="text-muted" href="{{ github_repo_url }}" target="_blank" rel="noopener">GitHub</a>
           {% if site_mode == 'mobile' %}
-            <a class="text-muted" href="/site/desktop">Desktop site</a>
+            <a class="text-muted" href="/site/desktop?next={{ (return_to or request.url.path)|urlencode }}">Desktop site</a>
           {% elif site_mode == 'desktop' and request.headers.get('user-agent') %}
             {# Optional: allow switching back when someone forces desktop on mobile #}
             {% if 'mobile' in (request.headers.get('user-agent')|lower) or 'iphone' in (request.headers.get('user-agent')|lower) or 'android' in (request.headers.get('user-agent')|lower) %}
-              <a class="text-muted" href="/site/mobile">Mobile site</a>
+              <a class="text-muted" href="/site/mobile?next={{ (return_to or request.url.path)|urlencode }}">Mobile site</a>
             {% endif %}
           {% endif %}
         </div>

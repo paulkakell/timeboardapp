@@ -351,4 +351,7 @@ hr.sep {
 .release-badges img { display: block; max-width: 100%; height: 20px; }
 
 /* OAuth callback URLs and metadata names must fit narrow documentation pages. */
-p code, li code, td code { overflow-wrap: anywhere; }
+p code, li code, td code, .table td { overflow-wrap: anywhere; }
+
+/* Keep section headings visible when a guide opens at a fragment. */
+main [id] { scroll-margin-top: 5rem; }

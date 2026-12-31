@@ -29,8 +29,6 @@ class ActionCreate(TaskCreate):
     tags: list[Annotated[str, Field(min_length=1, max_length=128)]] = Field(
         default_factory=list, max_length=20
     )
-    recurrence_interval: str | None = Field(default=None, max_length=255)
-    recurrence_times: str | None = Field(default=None, max_length=255)
 
 
 class ActionUpdate(TaskUpdate):
@@ -40,8 +38,6 @@ class ActionUpdate(TaskUpdate):
     tags: list[Annotated[str, Field(min_length=1, max_length=128)]] | None = Field(
         default=None, max_length=20
     )
-    recurrence_interval: str | None = Field(default=None, max_length=255)
-    recurrence_times: str | None = Field(default=None, max_length=255)
 
 
 class ActionTask(BaseModel):

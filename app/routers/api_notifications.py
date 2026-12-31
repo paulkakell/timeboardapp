@@ -65,6 +65,8 @@ def _svc_out(svc: UserNotificationService) -> NotificationServiceOut:
         name=svc.name,
         enabled=bool(svc.enabled),
         tag=(svc.tag.name if getattr(svc, "tag", None) is not None else ""),
+        routing_tag=svc.routing_tag,
+        tag_label=svc.tag_label,
         config=_redact_cfg(cfg),
         created_at=svc.created_at,
         updated_at=svc.updated_at,
@@ -86,14 +88,14 @@ def create_service(
     st = str(payload.service_type).strip().lower()
     if st not in CHANNEL_TYPES:
         raise HTTPException(status_code=400, detail="Invalid service_type")
-    svc = create_user_notification_service(
-        db,
-        user_id=int(user.id),
-        service_type=st,
-        name=payload.name,
-        enabled=bool(payload.enabled),
-        config=dict(payload.config or {}),
-    )
+    try:
+        svc = create_user_notification_service(
+            db, user_id=int(user.id), service_type=st, name=payload.name,
+            enabled=bool(payload.enabled), config=dict(payload.config or {}),
+            routing_tag=payload.routing_tag, tag_label=payload.tag_label,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     return _svc_out(svc)
 
 
@@ -136,14 +138,16 @@ def update_service(
     if payload.config is not None:
         new_cfg = _merge_cfg(existing_cfg, dict(payload.config))
 
-    updated = update_user_notification_service(
-        db,
-        user_id=int(user.id),
-        service_id=int(service_id),
-        name=payload.name if payload.name is not None else svc.name,
-        enabled=payload.enabled if payload.enabled is not None else bool(svc.enabled),
-        config=new_cfg if new_cfg is not None else existing_cfg,
-    )
+    try:
+        updated = update_user_notification_service(
+            db, user_id=int(user.id), service_id=int(service_id),
+            name=payload.name if payload.name is not None else svc.name,
+            enabled=payload.enabled if payload.enabled is not None else bool(svc.enabled),
+            config=new_cfg if new_cfg is not None else existing_cfg,
+            routing_tag=payload.routing_tag, tag_label=payload.tag_label,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     if not updated:
         raise HTTPException(status_code=404, detail="Not found")
     return _svc_out(updated)

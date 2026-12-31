@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>TimeboardApp — Lightweight recurring task board</title>
-  <meta name="description" content="TimeboardApp is a self-hosted recurring task board with a mobile-friendly UI, REST API, private GPT Actions, and optional native MCP with per-user OAuth for ChatGPT." />
+  <title>TimeboardApp | Self-hosted recurring tasks and reminders</title>
+  <meta name="description" content="Schedule recurring tasks, route reminders by tag and manage subtasks from a self-hosted board, calendar, REST API or optional ChatGPT connection." />
   <meta name="theme-color" content="#0b1220" />
 
   <link rel="canonical" href="https://timeboardapp.com/" />
@@ -47,21 +47,31 @@
 
   <main>
 <!-- release-badges:start -->
-<section class="release-status" aria-label="Source release information"><div class="container"><p>Source version <strong>00.14.01</strong> · 2026-10-08. Existing application deployments require an upgrade.</p><div class="release-badges"><a href="https://github.com/paulkakell/timeboardapp/releases/tag/v00.14.01"><img src="/assets/badges/version.svg" alt="Source version 00.14.01" height="20"></a>
+<section class="release-status" aria-label="Source release information"><div class="container"><p>Source version <strong>15.00.00</strong> · 2026-12-31. Existing application deployments require an upgrade.</p><div class="release-badges"><a href="https://github.com/paulkakell/timeboardapp/releases/tag/v15.00.00"><img src="/assets/badges/version.svg" alt="Source version 15.00.00" height="20"></a>
 <a href="https://github.com/paulkakell/timeboardapp/actions/workflows/audit.yml?query=branch%3Amain"><img src="https://github.com/paulkakell/timeboardapp/actions/workflows/audit.yml/badge.svg?branch=main&amp;event=push" alt="CI on main" height="20"></a>
 <a href="https://github.com/paulkakell/timeboardapp/blob/main/.github/workflows/audit.yml"><img src="https://img.shields.io/badge/python-3.12%20%7C%203.13-blue" alt="Tested Python 3.12 and 3.13" height="20"></a>
 <a href="https://github.com/paulkakell/timeboardapp/blob/main/LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license" height="20"></a>
 <a href="https://timeboardapp.com/docs/chatgpt.html"><img src="https://img.shields.io/badge/ChatGPT-private%20GPT%20Actions-blue" alt="Private GPT Actions" height="20"></a>
 <a href="https://timeboardapp.com/docs/chatgpt.html#native-mcp"><img src="https://img.shields.io/badge/MCP-opt--in-blue" alt="Native MCP (opt-in)" height="20"></a></div></div></section>
-<!-- release-badges:end --><section class="section"><div class="container callout"><strong>Source version 00.14.01 · October 8, 2026</strong><p>Patch 00.14.01 adds OAuth issuer identification for ChatGPT callbacks. Experimental native MCP, per-user consent, eleven scoped tools, and existing private GPT Actions remain available. MCP remains disabled by default. Follow <a href="/docs/deployment.html">the upgrade steps</a>, then <a href="/docs/chatgpt.html">enable and connect MCP</a>; existing containers are not automatically upgraded.</p></div></section>
+<!-- release-badges:end -->
+    <section class="section">
+      <div class="container">
+        <div class="callout">
+          <strong>New in 15.00.00</strong>
+          <p>Choose an existing tag for notifications and give it a friendly name. Administrator password recovery now uses hidden prompts or protected input.</p>
+          <a href="/docs/deployment.html#upgrade">Upgrade safely</a> ·
+          <a href="https://github.com/paulkakell/timeboardapp/releases/tag/v15.00.00">Release notes</a>
+        </div>
+      </div>
+    </section>
     <section class="hero">
       <div class="container hero-grid">
         <div>
-          <div class="kicker"><span class="dot"></span><span>Recurring tasks that work below the day level</span></div>
+          <div class="kicker"><span class="dot"></span><span>Recurring tasks, down to the hour</span></div>
           <h1>TimeboardApp</h1>
           <p class="lead">
-            A lightweight, dockerized task board built for schedules like “every 8 hours after completion”, “at 08:00/15:00/23:00”, and
-            fixed clock intervals. Mobile-friendly UI, SQLite storage, an OpenAPI-documented REST API, private GPT Actions, and optional native MCP for ChatGPT.
+            Schedule the next task eight hours after you finish the last one, or set fixed times each day.
+            See what’s due on your phone, on the board or in the calendar. Host it yourself with Docker and SQLite.
           </p>
           <div class="actions">
             <a class="btn primary" href="/docs/getting-started.html">Get started</a>
@@ -75,18 +85,18 @@
           <div class="grid cols-3">
             <div class="card">
               <div class="badge">Recurrence</div>
-              <h3>Sub‑daily intervals</h3>
+              <h3>Flexible intervals</h3>
               <p>Post-completion intervals (e.g. every 8h after you check it off) and fixed-clock schedules (anchored to the due time).</p>
             </div>
             <div class="card">
               <div class="badge">UI</div>
-              <h3>Mobile + desktop</h3>
+              <h3>Mobile and desktop</h3>
               <p>Responsive UI with theme support, calendar view, filters, and per-user preferences.</p>
             </div>
             <div class="card">
               <div class="badge">API</div>
               <h3>API + ChatGPT</h3>
-              <p>REST and private GPT Actions, plus experimental MCP with individual sign-in, scoped task tools, and revocable connections.</p>
+              <p>Use the REST API, private GPT Actions or optional MCP with individual sign-in and revocable permissions.</p>
             </div>
           </div>
         </div>
@@ -123,11 +133,11 @@
         <div class="grid cols-3">
           <div class="card">
             <h3>Task board + calendar</h3>
-            <p>Dashboard list view for day-to-day work and a calendar view for schedule clarity and planning.</p>
+            <p>Keep subtasks grouped under their parents. Open a child, move back up a level or check the calendar for the next due date.</p>
           </div>
           <div class="card">
-            <h3>Admin controls</h3>
-            <p>User management, database export/import, email settings, logging retention, and full validation utilities.</p>
+            <h3>Notification tags</h3>
+            <p>Use an existing task tag to route reminders and give it a name you recognize. <a href="/docs/configuration.html#notification-tags">Set up a tag</a>.</p>
           </div>
           <div class="card">
             <h3>ChatGPT connections</h3>

@@ -17,6 +17,7 @@ from .models import NotificationEvent, PasswordResetToken, RecurrenceType, Tag, 
 from .notifications import EVENT_ARCHIVED, EVENT_COMPLETED, EVENT_CREATED, EVENT_UPDATED, notify_task_event
 from .recurrence import (
     RecurrenceError,
+    check_recurrence_length,
     compute_next_due_utc,
     parse_duration_to_seconds,
     parse_fixed_calendar_rule,
@@ -585,6 +586,8 @@ def _apply_recurrence_fields(
     recurrence_interval: Optional[str],
     recurrence_times: Optional[str],
 ) -> tuple[str, Optional[int], Optional[str]]:
+    check_recurrence_length(recurrence_interval)
+    check_recurrence_length(recurrence_times)
     try:
         rtype = RecurrenceType(recurrence_type)
     except Exception as e:
@@ -1082,7 +1085,7 @@ def list_tasks(
         task_type=task_type,
         status=status,
         include_assigned_by_me=include_assigned_by_me,
-    ).options(joinedload(Task.tags), joinedload(Task.user))
+    ).options(joinedload(Task.tags), joinedload(Task.user), joinedload(Task.parent))
 
     # Sorting
     desc = False

@@ -36,10 +36,10 @@
 <h2 id="chatgpt">ChatGPT</h2>
 
 <p>
-  TimeboardApp 00.14.01 includes an <strong>experimental native MCP connection</strong> for ChatGPT.
+  TimeboardApp 15.00.00 includes an <strong>experimental native MCP connection</strong> for ChatGPT.
   Each person signs in with their own TimeboardApp account and approves the requested permissions.
   MCP is disabled by default; an administrator must enable it on a publicly reachable HTTPS installation.
-  Version 00.14.01 adds authorization-response issuer identification for the stable ChatGPT callback.
+  TimeboardApp identifies its OAuth issuer when it returns you to ChatGPT.
   If connection setup is rejected, ask the administrator to check public TLS, OAuth discovery,
   and the exact callback allowlist. Do not substitute a password or signing key for OAuth client credentials.
 </p>
@@ -110,7 +110,7 @@
 
 <p>
   Notifications are configured <strong>per user</strong> via <a href="/profile/notifications">Profile → Notifications</a>.
-  Each notification service entry creates a unique tag. If a task includes that tag, notifications are sent to that service whenever the task changes.
+  Each service creates a unique tag. You can also connect it to an ordinary tag on your own tasks.
 </p>
 
 <p class="text-muted">
@@ -129,9 +129,10 @@
 <h3>Notification routing (service tags)</h3>
 <ol>
   <li>Create one or more notification services in your profile.</li>
-  <li>Copy the generated <code>notify:…</code> tag for that service (tip: click the tag in the Notifications page to copy).</li>
-  <li>Add that tag to any task you want routed to that service.</li>
-  <li>If a task has multiple service tags, it will send to multiple services.</li>
+  <li>Under <strong>Task tag</strong>, select an existing tag or enter a new one such as <code>finance</code>. Leave it blank to use only the generated <code>notify:…</code> tag.</li>
+  <li>Set a private <strong>Friendly name</strong> such as “Household bills” for badges on the dashboard, archive and past-due bar. When services share a task tag, the first saved service with a label supplies the badge name.</li>
+  <li>Click either tag to copy it. Use the actual tag when adding it to a task or filtering your dashboard.</li>
+  <li>Each matching service gets one notification per change, even when a task has both tags. Deleting the service leaves ordinary task tags intact.</li>
 </ol>
 
 <h3>Notification message format</h3>
@@ -294,7 +295,7 @@
 <h4>/api/notifications</h4>
 <ul>
   <li><code>GET /api/notifications/services</code> — list your notification services (includes generated routing tags).</li>
-  <li><code>POST /api/notifications/services</code> — create a notification service entry (creates a routing tag).</li>
+  <li><code>POST /api/notifications/services</code> creates a service with a generated tag. Optional <code>routing_tag</code> and <code>tag_label</code> take up to 64 characters each. Send an empty string on update to clear either value.</li>
   <li><code>GET /api/notifications/services/{service_id}</code> — get a service entry.</li>
   <li><code>PUT /api/notifications/services/{service_id}</code> — update a service entry.</li>
   <li><code>DELETE /api/notifications/services/{service_id}</code> — delete a service entry (also deletes its generated tag).</li>

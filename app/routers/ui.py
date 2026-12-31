@@ -7,7 +7,7 @@ import json
 import logging
 import re
 import secrets
-from urllib.parse import urlencode, quote, urlparse
+from urllib.parse import urlencode, quote, urlsplit
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Optional
@@ -102,12 +102,14 @@ from ..notifications import (
     create_user_notification_service,
     delete_user_notification_service,
     list_user_notification_services,
+    notification_tag_labels,
     update_user_notification_service,
     user_has_enabled_browser_service,
 )
 from ..validation import default_validation_log_dir, run_admin_validation
 from ..utils.humanize import humanize_timedelta, time_left_class, seconds_to_duration_str
 from ..utils.time_utils import iso_for_datetime_local_input, now_utc, to_local
+from ..utils.task_tree import build_descendant_rows
 from ..version import APP_VERSION
 
 from markupsafe import Markup, escape
@@ -456,33 +458,43 @@ def _get_current_user(request: Request, db: Session) -> Optional[User]:
     return session_user(request, db)
 
 
-def _redirect(url: str) -> RedirectResponse:
-    return RedirectResponse(url=url, status_code=303)
+# Only navigable pages are valid return targets. Build the location from a
+# known route, keeping the query and fragment separate from its origin.
+_RETURN_PAGES = (
+    "/dashboard", "/calendar", "/archived", "/tasks/new", "/notifications",
+    "/profile", "/profile/notifications", "/profile/connections", "/help",
+    "/login", "/forgot-email", "/admin/users", "/admin/database", "/admin/email",
+    "/admin/notifications", "/admin/logs", "/admin/validation",
+)
 
 
 def _safe_next_url(next_url: str | None, *, default: str) -> str:
-    """Prevent open-redirects by allowing only local, absolute-path URLs."""
-    if not next_url:
+    value = (next_url or "").strip(" ")
+    if not value.startswith("/") or value.startswith("//") or "\\" in value:
         return default
-    try:
-        s = str(next_url).strip()
-        if not s:
-            return default
-        # Only allow absolute-path relative URLs.
-        if not s.startswith("/"):
-            return default
-        # Disallow scheme-relative URLs.
-        if s.startswith("//"):
-            return default
-        # Avoid backslash tricks.
-        if "\\" in s:
-            return default
-        parsed = urlparse(s)
-        if parsed.scheme or parsed.netloc:
-            return default
-        return s
-    except Exception:
+    if any(ord(char) < 32 or ord(char) == 127 for char in value):
         return default
+
+    parts = urlsplit(value)
+    path = next((page for page in _RETURN_PAGES if page == parts.path), None)
+    if path is None:
+        task = re.fullmatch(r"/tasks/([0-9]{1,19})/edit", parts.path)
+        user = re.fullmatch(r"/admin/users/([0-9]{1,19})/edit", parts.path)
+        if task:
+            path = f"/tasks/{int(task[1])}/edit"
+        elif user:
+            path = f"/admin/users/{int(user[1])}/edit"
+        else:
+            return default
+    if parts.query:
+        path += "?" + parts.query
+    if parts.fragment:
+        path += "#" + parts.fragment
+    return path
+
+
+def _redirect(url: str | None) -> RedirectResponse:
+    return RedirectResponse(url=_safe_next_url(url, default="/dashboard"), status_code=303)
 
 
 def _parse_tags_csv(text: str) -> list[str]:
@@ -629,6 +641,25 @@ def _task_form_context(task: Task | None = None) -> dict:
     }
 
 
+def _task_hierarchy_context(db: Session, task: Task) -> dict:
+    """Load hierarchy only after authorizing access to the task.
+
+    Keep the same-owner invariant when displaying older/imported data. Filtering
+    before traversal also excludes branches behind a foreign-owner node.
+    """
+    parent_task = get_task(db, task_id=int(task.parent_task_id)) if task.parent_task_id else None
+    if parent_task is not None and int(parent_task.user_id) != int(task.user_id):
+        parent_task = None
+    descendants = [
+        child for child in list_descendant_tasks(db, root_task_id=int(task.id))
+        if int(child.user_id) == int(task.user_id)
+    ]
+    return {
+        "parent_task": parent_task,
+        "descendant_rows": build_descendant_rows(descendants, root_task_id=int(task.id)),
+    }
+
+
 def _effective_user_filter(current_user: User, user_id: int | None) -> int | None:
     """For admin views, translate user_id query param into list_tasks() filter."""
     if not current_user.is_admin:
@@ -681,13 +712,13 @@ def _distinct_task_types(
 @router.get("/site/desktop")
 def set_site_desktop(request: Request, next: str | None = None):
     request.session["site_mode"] = "desktop"
-    return _redirect(next or request.headers.get("referer") or "/dashboard")
+    return _redirect(next)
 
 
 @router.get("/site/mobile")
 def set_site_mobile(request: Request, next: str | None = None):
     request.session["site_mode"] = "mobile"
-    return _redirect(next or request.headers.get("referer") or "/dashboard")
+    return _redirect(next)
 
 
 
@@ -1124,6 +1155,7 @@ def dashboard(
             db=db,
             tasks=rows,
             tag_filter=tag,
+            tag_labels=notification_tag_labels(db, user_id=user.id),
             search_filter=q,
             user_filter=(0 if user.is_admin and user_id == 0 else (effective_user_id if user.is_admin else None)),
             all_users=users,
@@ -1328,6 +1360,7 @@ def archived(
             db=db,
             tasks=rows,
             tag_filter=tag,
+            tag_labels=notification_tag_labels(db, user_id=user.id),
             user_filter=(0 if user.is_admin and user_id == 0 else (effective_user_id if user.is_admin else None)),
             all_users=users,
             task_type_filter=task_type,
@@ -1581,7 +1614,7 @@ def task_new_post(
             status_code=400,
         )
 
-    return _redirect(_safe_next_url(next, default="/dashboard"))
+    return _redirect(next)
 
 
 @router.post("/tasks/{task_id}/clone")
@@ -1693,35 +1726,7 @@ def task_edit_get(request: Request, task_id: int, next: str | None = None, db: S
 
     can_edit = bool(user.is_admin or int(task.user_id) == int(user.id))
 
-    # Parent task (if any)
-    parent_task = None
-    try:
-        if getattr(task, "parent_task_id", None):
-            parent_task = get_task(db, task_id=int(task.parent_task_id))
-    except Exception:
-        parent_task = None
-
-    # Descendant tasks
-    descendant_rows = []
-    try:
-        descendants = list_descendant_tasks(db, root_task_id=int(task.id))
-        parent_map: dict[int, int | None] = {int(task.id): None}
-        for t in descendants:
-            parent_map[int(t.id)] = (int(t.parent_task_id) if getattr(t, "parent_task_id", None) else None)
-
-        for t in descendants:
-            depth = 0
-            pid = parent_map.get(int(t.id))
-            seen = set()
-            while pid is not None and pid != int(task.id):
-                if pid in seen:
-                    break
-                seen.add(pid)
-                depth += 1
-                pid = parent_map.get(pid)
-            descendant_rows.append({"task": t, "depth": depth})
-    except Exception:
-        descendant_rows = []
+    hierarchy = _task_hierarchy_context(db, task)
 
     # Follow state
     can_follow = False
@@ -1748,8 +1753,7 @@ def task_edit_get(request: Request, task_id: int, next: str | None = None, db: S
             can_edit=bool(can_edit),
             can_follow=bool(can_follow),
             is_following=bool(following),
-            parent_task=parent_task,
-            descendant_rows=descendant_rows,
+            **hierarchy,
             **ctx,
         ),
     )
@@ -1778,7 +1782,11 @@ def task_edit_post(
     task = get_task(db, task_id=task_id)
     if not task:
         return _redirect("/dashboard")
+    # Authorize before parsing input or rendering an error containing task data.
+    if not user.is_admin and int(task.user_id) != int(user.id):
+        return _redirect("/dashboard")
 
+    hierarchy = _task_hierarchy_context(db, task)
     due_dt: datetime | None = None
     if due_date and str(due_date).strip():
         try:
@@ -1804,6 +1812,8 @@ def task_edit_post(
                     user,
                     db=db,
                     mode="edit",
+                    can_edit=True,
+                    **hierarchy,
                     error="Invalid due date format",
                     next_url=_safe_next_url(next, default="/dashboard"),
                     **ctx,
@@ -1847,6 +1857,8 @@ def task_edit_post(
                 user,
                 db=db,
                 mode="edit",
+                can_edit=True,
+                **hierarchy,
                 error=str(e),
                 next_url=_safe_next_url(next, default="/dashboard"),
                 **ctx,
@@ -1854,7 +1866,7 @@ def task_edit_post(
             status_code=400,
         )
 
-    return _redirect(_safe_next_url(next, default="/dashboard"))
+    return _redirect(next)
 
 
 @router.post("/tasks/{task_id}/complete")
@@ -1991,6 +2003,7 @@ def ui_past_due_tags(request: Request, db: Session = Depends(get_db)):
         return JSONResponse({"enabled": False, "tags": []})
 
     rows = list_past_due_tags_for_user(db, user=user)
+    labels = notification_tag_labels(db, user_id=user.id)
     tags: list[dict[str, Any]] = []
     for row in rows:
         name = str(row.get("name") or "").strip()
@@ -2004,6 +2017,7 @@ def ui_past_due_tags(request: Request, db: Session = Depends(get_db)):
             {
                 "id": int(row.get("id") or 0),
                 "name": name,
+                "label": labels.get(name.lower(), name),
                 "task_count": int(row.get("task_count") or 0),
                 "url": "/dashboard?" + urlencode(params),
             }
@@ -2129,6 +2143,7 @@ def profile_notifications_get(request: Request, db: Session = Depends(get_db)):
             error=None,
             success=None,
             services=services,
+            task_tags=list_tags_for_user(db, user=user),
             wns_admin_enabled=bool(wns_admin.enabled),
         ),
     )
@@ -2243,6 +2258,8 @@ async def profile_notifications_post(request: Request, db: Session = Depends(get
                 name=name,
                 enabled=enabled,
                 config=cfg,
+                routing_tag=form.get("routing_tag"),
+                tag_label=form.get("tag_label"),
             )
             success = "Service added"
         elif action == "update":
@@ -2271,6 +2288,8 @@ async def profile_notifications_post(request: Request, db: Session = Depends(get
                 name=name,
                 enabled=enabled,
                 config=cfg,
+                routing_tag=form.get("routing_tag"),
+                tag_label=form.get("tag_label"),
             )
             success = "Saved"
         elif action == "delete":
@@ -2308,6 +2327,7 @@ async def profile_notifications_post(request: Request, db: Session = Depends(get
             error=error,
             success=success,
             services=services,
+            task_tags=list_tags_for_user(db, user=user),
             wns_admin_enabled=bool(wns_admin.enabled),
         ),
     )

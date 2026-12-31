@@ -104,3 +104,18 @@ def test_dependency_inventory_normalizes_distribution_names() -> None:
     assert _normalize_package_name("python.multipart") == "python-multipart"
     assert _normalize_package_name("SQLAlchemy") == "sqlalchemy"
 
+
+
+def test_runtime_inventory_verifies_locked_versions(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from app import validation
+
+    monkeypatch.setattr(validation, "__file__", str(tmp_path / "app" / "validation.py"))
+    lock = tmp_path / "requirements.txt"
+    assert validation._check_dependency_inventory()[0] == "FAIL"
+    lock.write_text("test-package==1.0\n")
+    installed = SimpleNamespace(metadata={"Name": "test_package"}, version="1.0")
+    monkeypatch.setattr(validation.importlib.metadata, "distributions", lambda: [installed])
+    assert validation._check_dependency_inventory()[0] == "PASS"
+    installed.version = "0.9"
+    assert validation._check_dependency_inventory()[0] == "FAIL"

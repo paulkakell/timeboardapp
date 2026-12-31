@@ -14,7 +14,7 @@ Do not file security vulnerabilities in public issues. Follow [SECURITY.md](SECU
 
 For a small correction, a focused pull request with a reproducing test is sufficient. For API changes, dependency major upgrades, new integrations, or feature removal, first describe the use case, alternatives, compatibility impact, and acceptance criteria in a feature request. A fix-or-deprecate proposal should explain who relies on the feature and how existing data or clients would migrate. Do not silently remove supported behavior.
 
-Version 00.14.01 supports private GPT Actions and experimental native MCP with per-user OAuth behind an opt-in flag; see [MCP_TESTING.md](MCP_TESTING.md). MCP is disabled by default. Keep RFC 9207 issuer discovery and all successful/error callback responses aligned; tests must preserve exact redirect checks, PKCE, and resource binding. Keep automated protocol/browser checks separate from live ChatGPT acceptance, which has not been completed for this release. Model-serving APIs are a different capability.
+Version 15.00.00 supports private GPT Actions and experimental native MCP with per-user OAuth behind an opt-in flag; see [MCP_TESTING.md](MCP_TESTING.md). MCP is disabled by default. Keep RFC 9207 issuer discovery and all successful/error callback responses aligned; tests must preserve exact redirect checks, PKCE, and resource binding. Keep automated protocol/browser checks separate from live ChatGPT acceptance, which has not been completed for this release. Model-serving APIs are a different capability.
 
 ## Create a branch
 
@@ -101,7 +101,7 @@ docker build --no-cache --build-arg VCS_REF="$(git rev-parse HEAD)" -t timeboard
 
 ## Dependencies and security review
 
-Runtime inputs are in `requirements.in`, development inputs in `requirements-dev.in`, and resolved hash locks in the corresponding `.txt` files. Update inputs and regenerate both affected locks together with `pip-compile --generate-hashes` in a separate tooling environment; record the resolver version and commands. Then install with `--require-hashes` and rerun compatibility/audit checks. Do not edit a transitive package independently of its parent constraints.
+Keep `pip-audit` in the development environment. The production image only needs runtime dependencies. Runtime inputs are in `requirements.in`, development inputs in `requirements-dev.in`, and resolved hash locks in the corresponding `.txt` files. Update inputs and regenerate both affected locks together with `pip-compile --generate-hashes` in a separate tooling environment; record the resolver version and commands. Then install with `--require-hashes` and rerun compatibility/audit checks. Do not edit a transitive package independently of its parent constraints.
 
 Browser dependencies are recorded in `package.json` and `package-lock.json`. After an intentional package update, regenerate vendored assets with `python scripts/vendor_assets.py`, retain licenses, and commit the updated manifest/checksums. A dependency major version needs its own migration and browser tests. Do not bypass the current FullCalendar or APScheduler major-version boundaries merely because a newer version exists.
 

@@ -184,9 +184,8 @@ class UserNotificationChannel(Base):
 class UserNotificationService(Base):
     """Per-user notification service entry.
 
-    Each service entry generates a dedicated Tag (tag_id). Any task that
-    includes that tag will send notifications for task lifecycle events to this
-    specific service entry.
+    Each service has its own generated tag and can also match one ordinary
+    tag by name. Both the additional rule and its label belong to the owner.
 
     This enables multiple services per user (including multiple entries of the
     same service_type).
@@ -211,6 +210,9 @@ class UserNotificationService(Base):
 
     # Dedicated notification routing tag.
     tag_id: Mapped[int] = mapped_column(Integer, ForeignKey("tags.id", ondelete="CASCADE"), nullable=False)
+    # Ordinary tags are shared across accounts and can outlive this service.
+    routing_tag: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    tag_label: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(

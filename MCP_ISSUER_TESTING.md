@@ -1,6 +1,7 @@
 # OAuth issuer-identification verification
 
-Source release: `00.14.01`, PR #38. The fix originated on
+This guide covers `15.00.00`. PR #38 introduced issuer identification in
+`00.14.01`. The fix originated on
 `fix/mcp-oauth-issuer-identification` and in the historical `mcp-issuer-test.1`
 preview. The old `v00.14.00` release does not include it.
 
@@ -16,7 +17,7 @@ The `/authorize` adapter modifies only existing validated callback redirects
 containing `code` or `error`. Internal consent navigation and direct errors for
 invalid clients/callbacks remain unchanged. Request headers and incoming query
 parameters cannot choose the issuer. Exact callbacks, S256 PKCE, resource binding,
-CSRF, token lifetimes, dependency locks, and the database schema are unchanged.
+CSRF and token lifetime checks continue to apply.
 
 OpenAI documents that eligible new connections use the stable callback
 `https://chatgpt.com/connector_platform_oauth_redirect` when issuer identification
@@ -29,24 +30,24 @@ callback. Do not add wildcards or only set the metadata flag.
 
 Prefer the isolated deployment in [MCP_TESTING.md](MCP_TESTING.md), with synthetic
 accounts and a separate private data directory and HTTPS hostname. Never copy
-live OAuth state into a test environment. Build from `v00.14.01`, not the old tag:
+live OAuth state into a test environment. Use the current source tag for this check.
 
 ```sh
 git fetch origin --tags
-git switch --detach v00.14.01
+git switch --detach v15.00.00
 MCP_TEST_BASE_URL=https://timeboard-test.example.com \
   docker compose -p timeboard-issuer-test -f docker-compose.mcp-test.yml up -d --build
 ```
 
 For an existing Compose deployment, take a consistent full database/settings
 backup, preserve its data directory, ownership, signing keys, and environment,
-and select the patch source before rebuilding and recreating. A custom remote
-build can use:
+and select the release source before rebuilding and recreating. For a remote
+build, select the same release in the Compose configuration.
 
 ```yaml
-image: timeboardapp:00.14.01
+image: timeboardapp:15.00.00
 build:
-  context: "https://github.com/paulkakell/timeboardapp.git#v00.14.01"
+  context: "https://github.com/paulkakell/timeboardapp.git#v15.00.00"
   dockerfile: Dockerfile
 ```
 
@@ -58,7 +59,7 @@ curl.exe -q -fsS --max-time 20 "https://timeboard-test.example.com/.well-known/o
 curl.exe -q -sS -i --max-time 20 "https://timeboard-test.example.com/mcp"
 ```
 
-Health should identify `00.14.01`; discovery should advertise the issuer flag.
+Health should identify `15.00.00`; discovery should advertise the issuer flag.
 Unauthenticated MCP must still return 401 with a resource-metadata challenge.
 Do not bypass certificate verification. Redact cookies and credentials.
 
@@ -98,10 +99,10 @@ checksums. That preview reports base version `00.14.00`. Its one-time publishing
 job is retired from current CI; the historical publisher and safety tests are
 retained for provenance. Existing tags/assets are not moved or replaced.
 
-Retain the previous image and consistent backup. A source rollback removes
-issuer support, not task changes; reconcile newer writes before restoring data.
-The patch has no additional migration relative to 00.14.00. Website publication
-and source release publication do not deploy the user's application.
+Both 15.00.00 and 00.14.01 support issuer identification. Moving back to
+00.14.00 removes it and can affect new ChatGPT connections. For the current
+database and notification changes, follow the [rollback instructions](VERSIONING.md#rollback).
+Rebuilding and deploying the application remains a separate operator step.
 
 ## References
 

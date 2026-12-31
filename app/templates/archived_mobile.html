@@ -84,7 +84,7 @@
           {% if t.tags %}
             <div class="mt-2">
               {% for tag in t.tags %}
-                <span class="badge text-bg-secondary">{{ tag.name }}</span>
+                <span class="badge text-bg-secondary" title="{{ tag.name }}">{{ tag_labels.get(tag.name.lower(), tag.name) if t.user_id == current_user.id else tag.name }}</span>
               {% endfor %}
             </div>
           {% endif %}

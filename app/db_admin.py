@@ -11,6 +11,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from .crud import normalize_email
+from .notifications import notification_tag_value
 from .models import (
     AppMeta,
     NotificationEvent,
@@ -226,7 +227,8 @@ def export_db_json(db: Session) -> Dict[str, Any]:
     try:
         rows = db.execute(
             text(
-                "SELECT id, user_id, service_type, name, enabled, config_json, tag_id, created_at, updated_at "
+                "SELECT id, user_id, service_type, name, enabled, config_json, tag_id, created_at, updated_at, "
+                "routing_tag, tag_label "
                 "FROM user_notification_services ORDER BY user_id, id"
             )
         ).fetchall()
@@ -240,6 +242,8 @@ def export_db_json(db: Session) -> Dict[str, Any]:
                     "enabled": bool(r[4]),
                     "config_json": r[5],
                     "tag_id": int(r[6]),
+                    "routing_tag": r[9],
+                    "tag_label": r[10],
                     "created_at": _dt(r[7]) if isinstance(r[7], datetime) else (str(r[7]) if r[7] is not None else None),
                     "updated_at": _dt(r[8]) if isinstance(r[8], datetime) else (str(r[8]) if r[8] is not None else None),
                 }
@@ -663,6 +667,16 @@ def validate_import_payload(payload: Any) -> Tuple[List[str], List[str]]:
             errors.append(f"{ctx}: duplicate tag name '{name}'")
         tag_names.add(name_norm)
 
+    services = payload.get("user_notification_services")
+    if isinstance(services, list):
+        for index, service in enumerate(services):
+            if isinstance(service, dict):
+                try:
+                    notification_tag_value(service.get("routing_tag"))
+                    notification_tag_value(service.get("tag_label"), label=True)
+                except ValueError as exc:
+                    errors.append(f"user_notification_services[{index}]: {exc}")
+
     # ---- tasks ----
     task_ids: set[int] = set()
 
@@ -859,8 +873,10 @@ def import_db_json(db: Session, payload: Dict[str, Any], *, replace: bool = True
                     db.execute(
                         text(
                             "INSERT OR REPLACE INTO user_notification_services(" 
-                            "id, user_id, service_type, name, enabled, config_json, tag_id, created_at, updated_at) "
-                            "VALUES (:id, :user_id, :service_type, :name, :enabled, :config_json, :tag_id, :created_at, :updated_at)"
+                            "id, user_id, service_type, name, enabled, config_json, tag_id, created_at, updated_at, "
+                            "routing_tag, tag_label) "
+                            "VALUES (:id, :user_id, :service_type, :name, :enabled, :config_json, :tag_id, "
+                            ":created_at, :updated_at, :routing_tag, :tag_label)"
                         ),
                         {
                             "id": int(r.get("id")),
@@ -870,6 +886,8 @@ def import_db_json(db: Session, payload: Dict[str, Any], *, replace: bool = True
                             "enabled": 1 if bool(r.get("enabled", True)) else 0,
                             "config_json": r.get("config_json"),
                             "tag_id": int(r.get("tag_id")),
+                            "routing_tag": notification_tag_value(r.get("routing_tag")),
+                            "tag_label": notification_tag_value(r.get("tag_label"), label=True),
                             "created_at": r.get("created_at")
                             or utc_now().replace(tzinfo=None).isoformat(),
                             "updated_at": r.get("updated_at")

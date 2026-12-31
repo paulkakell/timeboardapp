@@ -197,6 +197,14 @@ def ensure_db_schema(engine: Engine) -> MigrationReport:
             conn.execute(text("CREATE INDEX IF NOT EXISTS ix_uns_service_type ON user_notification_services(service_type)"))
             applied.append("create_table:user_notification_services")
 
+        # Preserve generated routing tags and allow additional, owner-local rules.
+        if not _column_exists(conn, "user_notification_services", "routing_tag"):
+            conn.execute(text("ALTER TABLE user_notification_services ADD COLUMN routing_tag VARCHAR(64)"))
+            applied.append("alter_table:user_notification_services:add_column:routing_tag")
+        if not _column_exists(conn, "user_notification_services", "tag_label"):
+            conn.execute(text("ALTER TABLE user_notification_services ADD COLUMN tag_label VARCHAR(64)"))
+            applied.append("alter_table:user_notification_services:add_column:tag_label")
+
         # Notification events
         if not _table_exists(conn, "notification_events"):
             conn.execute(

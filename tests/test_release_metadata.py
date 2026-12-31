@@ -76,11 +76,11 @@ def test_release_job_is_main_only_and_gated():
     workflow = yaml.safe_load((ROOT / ".github/workflows/audit.yml").read_text())
     assert workflow["permissions"] == {"contents": "read"}
     job = workflow["jobs"]["release"]
-    assert set(job["needs"]) == {"regression", "container", "release-intent"}
+    assert set(job["needs"]) == {"regression", "browser", "container", "release-intent"}
     assert "needs.release-intent.outputs.publish == 'true'" in job["if"]
     intent = workflow["jobs"]["release-intent"]
     assert intent["permissions"] == {"contents": "read"}
-    assert set(intent["needs"]) == {"regression", "container"}
+    assert set(intent["needs"]) == {"regression", "browser", "container"}
     for guarded_job in (intent, job):
         assert guarded_job["steps"][0]["with"]["fetch-depth"] == 0
         assert guarded_job["steps"][0]["with"]["persist-credentials"] is False

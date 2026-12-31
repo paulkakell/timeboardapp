@@ -10,14 +10,20 @@ from .models import RecurrenceType, Task
 from .utils.time_utils import from_local_to_utc_naive, get_app_tz, now_utc, to_local
 
 
+MAX_RECURRENCE_LENGTH = 255
 _DURATION_RE = re.compile(
-    r"(?P<value>\d+(?:\.\d+)?)\s*(?P<unit>weeks?|w|days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b",
+    r"(?P<value>\d+(?:\.\d+)?)\s*(?P<unit>weeks?|w|days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)",
     re.IGNORECASE,
 )
 
 
 class RecurrenceError(ValueError):
     pass
+
+
+def check_recurrence_length(text: str | None) -> None:
+    if text is not None and len(text) > MAX_RECURRENCE_LENGTH:
+        raise RecurrenceError(f"Recurrence input must be at most {MAX_RECURRENCE_LENGTH} characters")
 
 
 # ---------------------- Fixed calendar scheduling (fixed_clock extension) ----------------------
@@ -204,6 +210,7 @@ def parse_fixed_calendar_rule_canonical(text: str) -> FixedCalendarRule:
 
     A leading 'RRULE:' prefix is accepted.
     """
+    check_recurrence_length(text)
     if not text or not str(text).strip():
         raise RecurrenceError("Fixed schedule rule is required")
 
@@ -301,6 +308,7 @@ def parse_fixed_calendar_rule(text: str) -> str:
       - FREQ=MONTHLY;BYSETPOS=1;BYDAY=MO
       - FREQ=YEARLY;BYMONTH=1;BYMONTHDAY=5
     """
+    check_recurrence_length(text)
     if not text or not str(text).strip():
         raise RecurrenceError("Fixed schedule rule is required")
 
@@ -497,17 +505,20 @@ def _next_yearly_after(anchor_local: datetime, *, rule: FixedCalendarRule, tz) -
 
 def parse_duration_to_seconds(text: str) -> int:
     """Parse a human duration like '8h', '1 day 2 hours', '90m' into seconds."""
-    if not text or not str(text).strip():
+    check_recurrence_length(text)
+    if not text or not text.strip():
         raise RecurrenceError("Interval is required")
 
+    # Consume each component from the current position only. Never search
+    # forward for a match after invalid input or silently skip malformed text.
+    text = text.strip()
     total_seconds = 0.0
-    matches = list(_DURATION_RE.finditer(text.strip()))
-    if not matches:
-        raise RecurrenceError(
-            "Invalid interval. Examples: '8h', '30m', '1d 2h', '90s', '2 weeks'"
-        )
-
-    for m in matches:
+    pos = 0
+    while pos < len(text):
+        m = _DURATION_RE.match(text, pos)
+        if not m:
+            raise RecurrenceError("Invalid interval. Examples: '8h', '30m', '1d 2h', '90s', '2 weeks'")
+        pos = m.end()
         val = float(m.group("value"))
         unit = m.group("unit").lower()
         if unit in {"week", "weeks", "w"}:
@@ -523,6 +534,20 @@ def parse_duration_to_seconds(text: str) -> int:
         else:
             raise RecurrenceError(f"Unsupported unit: {unit}")
 
+        if pos < len(text):
+            while pos < len(text) and text[pos].isspace():
+                pos += 1
+            if text.startswith(",", pos):
+                pos += 1
+            if text[pos:pos + 4].lower() == "and ":
+                pos += 4
+            while pos < len(text) and text[pos].isspace():
+                pos += 1
+            if pos == len(text):
+                raise RecurrenceError("Interval requires another duration after a separator")
+
+    if total_seconds >= (datetime.max - datetime.min).total_seconds():
+        raise RecurrenceError("Interval is outside the supported date range")
     seconds_int = int(round(total_seconds))
     if seconds_int <= 0:
         raise RecurrenceError("Interval must be greater than 0")
@@ -565,6 +590,7 @@ def _parse_one_time(token: str) -> time:
 
 def parse_times_csv(text: str) -> str:
     """Parse a comma-separated time list into canonical 'HH:MM,HH:MM' 24h format."""
+    check_recurrence_length(text)
     if not text or not str(text).strip():
         raise RecurrenceError("Times list is required")
 
