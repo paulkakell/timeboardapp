@@ -41,7 +41,7 @@ def release_data() -> dict[str, Any]:
 def badges(*, markdown: bool = False) -> str:
     """CI status is supplied by GitHub, never a hardcoded passing image."""
     data = release_data()
-    version_image = "docs/assets/badges/version.svg" if markdown else "/assets/badges/version.svg"
+    version_image = "docs/assets/badges/version.svg" if markdown else f"/assets/badges/version.svg?v={data['version']}"
     python_versions = " | ".join(data["python_versions"])
     items = [
         (f"Source version {data['version']}", version_image, f"{REPO}/releases/tag/{data['tag']}"),

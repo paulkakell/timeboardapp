@@ -2,6 +2,7 @@
 from __future__ import annotations
 import argparse
 import ast
+import hashlib
 import html
 import json
 import re
@@ -13,9 +14,17 @@ ROOT = Path(__file__).resolve().parents[1]
 
 SITE = ROOT / 'docs'
 HEADER = (ROOT / 'scripts/templates/site_header.html').read_text().strip()
-ASSETS = """<link rel="icon" href="/assets/img/favicon.ico">
-<link rel="stylesheet" href="/assets/css/styles.css">
-<script src="/assets/js/site.js" defer></script>"""
+
+
+def asset_url(path: str) -> str:
+    """Refresh browser caches only when the referenced asset changes."""
+    digest = hashlib.sha256((SITE / path).read_bytes()).hexdigest()[:16]
+    return f"/{path}?v={digest}"
+
+
+ASSETS = f"""<link rel="icon" href="/assets/img/favicon.ico">
+<link rel="stylesheet" href="{asset_url('assets/css/styles.css')}">
+<script src="{asset_url('assets/js/site.js')}" defer></script>"""
 
 
 def site_header(path: Path) -> str:

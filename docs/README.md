@@ -6,7 +6,7 @@ Static site published from `docs/`; the application API is served separately by 
 
 ## Navigation
 
-Edit [the shared header](../scripts/templates/site_header.html) once. Run `python scripts/sync_docs.py` and `python scripts/release_metadata.py` from the repository root. Commit the rendered HTML with the template. Do not edit the generated header or asset blocks in individual pages. The generator marks the current page or documentation section. Use root-relative asset and link paths so a missing nested URL can display the same navigation.
+Edit [the shared header](../scripts/templates/site_header.html) once. Run `python scripts/sync_docs.py` and `python scripts/release_metadata.py` from the repository root. Commit the rendered HTML with the template. Do not edit the generated header or asset blocks in individual pages. The generator marks the current page or documentation section. The stylesheet and menu script use content hashes in their URLs. Regenerate the HTML after editing either asset so returning visitors receive the matching files. Use root-relative asset and link paths so a missing nested URL can display the same navigation.
 
 Run `python -m pytest tests/test_site_navigation.py tests/test_site_integrity.py` and `python scripts/site_smoke.py` with Chromium installed. If the link order changes, update the independent expected list in the navigation tests. The smoke server returns the real 404 document with status 404 for unknown paths.
 
