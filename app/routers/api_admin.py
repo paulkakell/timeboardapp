@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 from pathlib import Path
 from typing import List, Optional
@@ -29,6 +30,7 @@ from ..schemas import (
     LogFileOut,
 )
 
+logger = logging.getLogger("timeboardapp.api_admin")
 router = APIRouter()
 
 
@@ -177,8 +179,8 @@ def list_logs(db: Session = Depends(get_db), admin=Depends(require_admin_api)):
                     modified_at_iso=datetime.fromtimestamp(st.st_mtime).isoformat(),
                 )
             )
-        except Exception:
-            continue
+        except (OSError, ValueError, OverflowError):
+            logger.warning("Skipped an unavailable or invalid log file")
     return out
 
 

@@ -31,6 +31,10 @@ from ..auth import credential_fingerprint
 from ..models import User
 from .models import MCPClient, MCPConnection, MCPCredential, MCPGrant
 
+# OAuth protocol identifiers shared by client registration and retrieval.
+PUBLIC_CLIENT_METHOD = "none"
+BEARER_SCHEME = "Bearer"
+
 SCOPES = ["tasks:read", "tasks:write", "users:read", "tasks:assign"]
 SCOPE_LABELS = {
     "tasks:read": "Read your tasks and task counts",
@@ -75,7 +79,7 @@ class TimeboardOAuth:
             for uri in client.redirect_uris or []
         ):
             return None
-        if client.token_endpoint_auth_method != "none":
+        if client.token_endpoint_auth_method != PUBLIC_CLIENT_METHOD:
             client.client_secret = self._secret(client_id)
         return client
 
@@ -97,7 +101,7 @@ class TimeboardOAuth:
                 "Use an exact redirect URI configured by the Timeboard operator",
             )
         if client_info.token_endpoint_auth_method not in {
-            "none",
+            PUBLIC_CLIENT_METHOD,
             "client_secret_post",
             "client_secret_basic",
         }:
@@ -110,7 +114,7 @@ class TimeboardOAuth:
             )
         if not set(client_info.grant_types) <= {"authorization_code", "refresh_token"}:
             raise RegistrationError("invalid_client_metadata", "Unsupported grant type")
-        if client_info.token_endpoint_auth_method != "none":
+        if client_info.token_endpoint_auth_method != PUBLIC_CLIENT_METHOD:
             client_info.client_secret = self._secret(client_info.client_id)
         metadata = client_info.model_dump(mode="json", exclude={"client_secret"})
         if len(json.dumps(metadata)) > 16384:
@@ -259,7 +263,7 @@ class TimeboardOAuth:
             )
         return OAuthToken(
             access_token=access,
-            token_type="Bearer",
+            token_type=BEARER_SCHEME,
             expires_in=ttl,
             refresh_token=refresh,
             scope=" ".join(scopes),

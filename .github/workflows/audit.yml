@@ -49,6 +49,7 @@ jobs:
           python scripts/sync_docs.py --check
           python scripts/release_metadata.py --check
           python -m compileall -q app scripts
+          node --check docs/assets/js/site.js
           find app/static/js -name '*.js' -exec node --check {} \;
       - name: Lint and type-check release tooling
         if: matrix.python == '3.13'
@@ -66,9 +67,14 @@ jobs:
       - name: Dependency vulnerability gate
         if: always()
         run: python -m pip_audit --format=json --output=audit-evidence/pip-audit.json
-      - name: Static security gate (medium and high)
+      - name: Static security gate (all severities)
         if: always()
-        run: python -m bandit -r app -ll -f json -o audit-evidence/bandit.json
+        run: python -m bandit -r app -l -f json -o audit-evidence/bandit.json
+      - name: Verify existing exceptions with suppressions disabled
+        if: always()
+        run: |
+          python -m bandit -r app -l --ignore-nosec -f json -o audit-evidence/bandit-raw.json || test "$?" -eq 1
+          python scripts/check_bandit_exceptions.py audit-evidence/bandit-raw.json
       - name: Preserve exact-commit evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -8,6 +8,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime
 from pathlib import Path
 
+from apscheduler.jobstores.base import JobLookupError
 from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import RedirectResponse
@@ -149,6 +150,14 @@ def chatgpt_openapi():
 scheduler: BackgroundScheduler | None = None
 
 
+def _remove_optional_job(sched: BackgroundScheduler, job_id: str) -> None:
+    """The first configuration has no existing job to replace."""
+    try:
+        sched.remove_job(job_id)
+    except JobLookupError:
+        logger.debug("No previous %s job to remove", job_id)
+
+
 def _configure_email_jobs(app: FastAPI, sched: BackgroundScheduler) -> None:
     """(Re)configure email reminder jobs.
 
@@ -163,10 +172,7 @@ def _configure_email_jobs(app: FastAPI, sched: BackgroundScheduler) -> None:
         dbj.close()
 
     # Remove existing reminders job.
-    try:
-        sched.remove_job("overdue_reminders")
-    except Exception:
-        pass
+    _remove_optional_job(sched, "overdue_reminders")
 
     # Store current config snapshot for UI rendering/debug.
     app.state.email_config = {
@@ -276,10 +282,7 @@ def _configure_logging_jobs(app: FastAPI, sched: BackgroundScheduler) -> None:
         logger.exception("Failed to apply log level")
 
     # Remove existing retention job.
-    try:
-        sched.remove_job("log_retention")
-    except Exception:
-        pass
+    _remove_optional_job(sched, "log_retention")
 
     app.state.logging_config = {"level": cfg.level, "retention_days": int(cfg.retention_days)}
 
@@ -323,10 +326,7 @@ def _configure_past_due_notification_job(app: FastAPI, sched: BackgroundSchedule
     """Configure periodic scanning for tasks that have crossed into 'past due'."""
 
     # Remove existing job first.
-    try:
-        sched.remove_job("past_due_notifications")
-    except Exception:
-        pass
+    _remove_optional_job(sched, "past_due_notifications")
 
     def _past_due_job() -> None:
         dbx = SessionLocal()
@@ -386,10 +386,7 @@ def _configure_auto_backup_jobs(app: FastAPI, sched: BackgroundScheduler) -> Non
 
     # Remove existing jobs first.
     for job_id in ("auto_backup", "backup_retention"):
-        try:
-            sched.remove_job(job_id)
-        except Exception:
-            pass
+        _remove_optional_job(sched, job_id)
 
     def _auto_backup_job() -> None:
         dbx = SessionLocal()

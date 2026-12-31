@@ -139,7 +139,7 @@ def seed_dunder_mifflin_demo(db: Session) -> dict[str, int]:
     # Seed a few disabled external services (to show UI, but safe).
     # Use benign placeholder config values.
     disabled_specs = [
-        ("gotify", {"url": "https://example.invalid", "token": "DEMO"}),
+        ("gotify", {"base_url": "https://example.invalid"}),
         ("ntfy", {"topic": "timeboardapp-demo", "server": "https://example.invalid"}),
         ("webhook", {"url": "https://example.invalid/webhook"}),
         ("generic_api", {"url": "https://example.invalid/api", "method": "POST"}),

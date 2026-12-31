@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, StreamingResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import func
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from ..auth import authenticate_user, credential_fingerprint, session_user
@@ -379,23 +380,18 @@ def _merge_stateful_dashboard_filters(
         # Blank sort resets to default.
         state["sort"] = _norm_str(_get("sort"))
 
-    # Page size
-    if _has("page_size"):
-        raw = _get("page_size")
+    def _update_number(name: str) -> None:
+        if not _has(name):
+            return
         try:
-            state["page_size"] = int(raw)
-        except Exception:
-            # Ignore bad values; keep existing/default.
-            pass
+            state[name] = int(_get(name))
+        except ValueError:
+            # A malformed query value must not erase a valid saved preference.
+            return
 
-    # Admin view selector (user_id)
-    if is_admin and _has("user_id"):
-        raw = _get("user_id")
-        try:
-            state["user_id"] = int(raw)
-        except Exception:
-            # Ignore bad values; keep existing/default.
-            pass
+    _update_number("page_size")
+    if is_admin:
+        _update_number("user_id")
 
     # Manager view selector (include tasks assigned to subordinates)
     if _has("assigned"):
@@ -540,10 +536,7 @@ def _template_context(request: Request, user: Optional[User], db: Session | None
 
     # Only clear the global report after an admin has had a chance to see it.
     if user and getattr(user, "is_admin", False) and applied_steps:
-        try:
-            report.applied_steps = []
-        except Exception:
-            pass
+        report.applied_steps.clear()
 
     # Provide user list for admin navigation dropdowns when a DB session is available.
     if user and getattr(user, "is_admin", False) and "nav_users" not in extra and db is not None:
@@ -1410,8 +1403,8 @@ def task_new_get(
     if parent_task is not None:
         try:
             ctx["due_date"] = iso_for_datetime_local_input(parent_task.due_date_utc)
-        except Exception:
-            pass
+        except (ValueError, OverflowError):
+            logger.warning("Parent due date could not be displayed in local time")
 
     return templates.TemplateResponse(
         request,
@@ -1716,11 +1709,8 @@ def task_edit_get(request: Request, task_id: int, next: str | None = None, db: S
             can_view = False
     if not can_view:
         # Fallback: allow viewing tasks explicitly assigned by this user.
-        try:
-            if getattr(task, "assigned_by_user_id", None) and int(task.assigned_by_user_id) == int(user.id):
-                can_view = True
-        except Exception:
-            pass
+        assigned_by = getattr(task, "assigned_by_user_id", None)
+        can_view = type(assigned_by) is int and assigned_by == user.id
     if not can_view:
         return _redirect("/dashboard")
 
@@ -2334,6 +2324,17 @@ async def profile_notifications_post(request: Request, db: Session = Depends(get
     )
 
 
+def _rollback_session(db: Session) -> bool:
+    """Do not query the session again if recovery failed."""
+    try:
+        db.rollback()
+    except Exception:
+        # A driver failure may include sensitive parameters. Never log its text.
+        logger.error("Database rollback failed. The request cannot continue.")
+        return False
+    return True
+
+
 @router.get("/notifications", response_class=HTMLResponse)
 def notifications_inbox(request: Request, db: Session = Depends(get_db)):
     user = _get_current_user(request, db)
@@ -2342,8 +2343,10 @@ def notifications_inbox(request: Request, db: Session = Depends(get_db)):
 
     try:
         clear_in_app_unread(db, user_id=int(user.id))
-    except Exception:
-        pass
+    except SQLAlchemyError:
+        logger.warning("Could not update notification read status")
+        if not _rollback_session(db):
+            return PlainTextResponse("Notification inbox unavailable.", status_code=503)
 
     events = []
     try:
@@ -2410,8 +2413,8 @@ def notifications_list(
                     "cleared": bool(getattr(ev, "cleared_at_utc", None) is not None),
                 }
             )
-        except Exception:
-            continue
+        except (AttributeError, TypeError, ValueError, OverflowError):
+            logger.warning("Skipped a notification with invalid event data")
     return JSONResponse({"items": items})
 
 
@@ -3003,12 +3006,9 @@ def admin_database_import(request: Request, file: UploadFile, db: Session = Depe
     try:
         raw = file.file.read()
         payload = json.loads(raw.decode("utf-8"))
-    except Exception as e:
-        # Ensure the session is usable for template rendering.
-        try:
-            db.rollback()
-        except Exception:
-            pass
+    except (ValueError, OSError, RecursionError):
+        if not _rollback_session(db):
+            return PlainTextResponse("Import cancelled. Database unavailable.", status_code=503)
         return templates.TemplateResponse(
             request,
             "db_admin.html",
@@ -3016,7 +3016,7 @@ def admin_database_import(request: Request, file: UploadFile, db: Session = Depe
                 request,
                 user,
                 db=db,
-                errors=[f"Invalid JSON file: {e}"],
+                errors=["Invalid JSON file. Check that the backup is readable UTF-8 JSON."],
                 warnings=backup_note,
                 error=None,
                 success=None,
@@ -3059,7 +3059,8 @@ def admin_database_import(request: Request, file: UploadFile, db: Session = Depe
         import_db_json(db, payload, replace=True)
     except Exception:
         # Database exception text may contain raw notification credentials.
-        db.rollback()
+        if not _rollback_session(db):
+            return PlainTextResponse("Import failed. Check database status.", status_code=503)
         return templates.TemplateResponse(
             request,
             "db_admin.html",
@@ -3164,7 +3165,11 @@ def admin_database_purge_all(
         finally:
             bdb.close()
     except Exception:
-        logger.exception("Failed to create pre-purge PURGE backup")
+        logger.error("Could not create a complete pre-purge backup. Purge cancelled.")
+        return PlainTextResponse(
+            "Purge cancelled. Check backup storage and database access before retrying.",
+            status_code=503,
+        )
 
     err: str | None = None
     ok: str | None = None
@@ -3176,12 +3181,11 @@ def admin_database_purge_all(
             f"notification_events={counts.get('notification_events', 0)}, "
             f"notification_services={counts.get('user_notification_services', 0)}."
         )
-    except Exception as e:
-        try:
-            db.rollback()
-        except Exception:
-            pass
-        err = str(e)
+    except Exception:
+        if not _rollback_session(db):
+            return PlainTextResponse("Purge failed. Check database status.", status_code=503)
+        logger.error("Database purge failed")
+        err = "Purge failed. Check the database before retrying."
 
     return templates.TemplateResponse(
         request,
@@ -3225,6 +3229,15 @@ def admin_email_get(request: Request, db: Session = Depends(get_db)):
     )
 
 
+def _credential_update(value: str, clear: bool) -> tuple[str | None, bool]:
+    """Return the submitted value and whether to retain an existing credential."""
+    if clear:
+        return None, False
+    if not value.strip():
+        return None, True
+    return value, False
+
+
 @router.post("/admin/email", response_class=HTMLResponse)
 async def admin_email_post(request: Request, db: Session = Depends(get_db)):
     user = _get_current_user(request, db)
@@ -3244,15 +3257,12 @@ async def admin_email_post(request: Request, db: Session = Depends(get_db)):
     reminder_interval_minutes = int(form.get("reminder_interval_minutes") or 60)
     reset_token_minutes = int(form.get("reset_token_minutes") or 60)
 
-    clear_password = form.get("clear_smtp_password") == "on"
-    keep_existing_password = (not clear_password) and (smtp_password.strip() == "")
-    if clear_password:
-        smtp_password = ""
-
-    clear_sendgrid_api_key = form.get("clear_sendgrid_api_key") == "on"
-    keep_existing_sendgrid_api_key = (not clear_sendgrid_api_key) and (sendgrid_api_key.strip() == "")
-    if clear_sendgrid_api_key:
-        sendgrid_api_key = ""
+    smtp_password, keep_existing_password = _credential_update(
+        smtp_password, form.get("clear_smtp_password") == "on"
+    )
+    sendgrid_api_key, keep_existing_sendgrid_api_key = _credential_update(
+        sendgrid_api_key, form.get("clear_sendgrid_api_key") == "on"
+    )
 
     try:
         cfg = set_email_settings(
@@ -3339,10 +3349,9 @@ async def admin_notifications_post(request: Request, db: Session = Depends(get_d
     enabled = form.get("wns_enabled") == "on"
     package_sid = str(form.get("wns_package_sid") or "")
     client_secret = str(form.get("wns_client_secret") or "")
-    clear_secret = form.get("clear_wns_client_secret") == "on"
-    keep_existing_secret = (not clear_secret) and (client_secret.strip() == "")
-    if clear_secret:
-        client_secret = ""
+    client_secret, keep_existing_secret = _credential_update(
+        client_secret, form.get("clear_wns_client_secret") == "on"
+    )
 
     try:
         wns_cfg = set_wns_settings(
@@ -3392,13 +3401,7 @@ def _tail_file(path: Path, max_lines: int = 2000) -> str:
         return ""
 
 
-@router.get("/admin/logs", response_class=HTMLResponse)
-def admin_logs_get(request: Request, file: str | None = None, db: Session = Depends(get_db)):
-    user = _get_current_user(request, db)
-    if not user or not user.is_admin:
-        return _redirect("/dashboard")
-
-    cfg = get_logging_settings(db)
+def _log_file_rows() -> list[dict]:
     files = []
     for p in list_log_files():
         try:
@@ -3410,9 +3413,18 @@ def admin_logs_get(request: Request, file: str | None = None, db: Session = Depe
                     "modified": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
                 }
             )
-        except Exception:
-            continue
+        except (OSError, ValueError, OverflowError):
+            logger.warning("Skipped an unavailable or invalid log file")
+    return files
 
+
+@router.get("/admin/logs", response_class=HTMLResponse)
+def admin_logs_get(request: Request, file: str | None = None, db: Session = Depends(get_db)):
+    user = _get_current_user(request, db)
+    if not user or not user.is_admin:
+        return _redirect("/dashboard")
+
+    cfg = get_logging_settings(db)
     selected = None
     content = None
     if file:
@@ -3436,7 +3448,7 @@ def admin_logs_get(request: Request, file: str | None = None, db: Session = Depe
             error=None,
             success=None,
             logging_cfg=cfg,
-            log_files=files,
+            log_files=_log_file_rows(),
             selected_file=selected,
             selected_content=content,
         ),
@@ -3462,20 +3474,6 @@ async def admin_logs_post(request: Request, db: Session = Depends(get_db)):
             except Exception:
                 logger.exception("Failed to reconfigure logging jobs")
 
-        files = []
-        for p in list_log_files():
-            try:
-                st = p.stat()
-                files.append(
-                    {
-                        "name": p.name,
-                        "size_bytes": int(st.st_size),
-                        "modified": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
-                    }
-                )
-            except Exception:
-                continue
-
         return templates.TemplateResponse(
             request,
             "admin_logs.html",
@@ -3486,27 +3484,13 @@ async def admin_logs_post(request: Request, db: Session = Depends(get_db)):
                 error=None,
                 success="Saved",
                 logging_cfg=cfg,
-                log_files=files,
+                log_files=_log_file_rows(),
                 selected_file=None,
                 selected_content=None,
             ),
         )
     except Exception as e:
         cfg = get_logging_settings(db)
-        files = []
-        for p in list_log_files():
-            try:
-                st = p.stat()
-                files.append(
-                    {
-                        "name": p.name,
-                        "size_bytes": int(st.st_size),
-                        "modified": datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M:%S"),
-                    }
-                )
-            except Exception:
-                continue
-
         return templates.TemplateResponse(
             request,
             "admin_logs.html",
@@ -3517,7 +3501,7 @@ async def admin_logs_post(request: Request, db: Session = Depends(get_db)):
                 error=str(e),
                 success=None,
                 logging_cfg=cfg,
-                log_files=files,
+                log_files=_log_file_rows(),
                 selected_file=None,
                 selected_content=None,
             ),
