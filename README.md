@@ -2,16 +2,14 @@
 
 A self-hosted task board for recurring work. Schedule the next task eight hours after completion, choose several times each day, or keep a fixed weekly schedule. Manage tasks and subtasks from the board, calendar, mobile view or REST API.
 
-**Source version 15.00.00** · December 31, 2026 · [Release notes](RELEASE_NOTES_15.00.00.md) · [Upgrade guide](https://timeboardapp.com/docs/deployment.html#upgrade) · [Validation guide](VALIDATION_REPORT_15.00.00.md)
+**Source version 15.00.01** · December 31, 2026 · [Release notes](RELEASE_NOTES_15.00.01.md) · [Upgrade guide](https://timeboardapp.com/docs/deployment.html#upgrade) · [Validation guide](VALIDATION_REPORT_15.00.01.md)
 
-You can now [route notifications through an existing task tag](#notification-tags) and choose a friendly name for its badge. This release updates dependencies, limits recurrence input and keeps desktop and mobile redirects on the same site.
+This patch includes the [single-pass duration parser](https://github.com/paulkakell/timeboardapp/pull/60), safer database cleanup and stricter security checks. The [website](https://timeboardapp.com/) now uses the same navigation on every page, including its 404 page.
 
-**After v15.00.00** · The [single-pass duration parser](https://github.com/paulkakell/timeboardapp/pull/60) is on `main`. Both versions limit recurrence fields to 255 characters. To include this change, build from the checked `main` revision. The v15.00.00 archives predate it.
-
-**Before upgrading**, back up the database and settings. Administrator recovery has changed. Update any [password reset scripts](#administrator-recovery) before rebuilding.
+**Before upgrading**, back up the database and settings. Version 15.00.01 requires no schema changes from 15.00.00. If upgrading from an older release, review the [15.00.00 migration notes](RELEASE_NOTES_15.00.00.md) and update [password reset scripts](#administrator-recovery).
 
 <!-- release-badges:start -->
-[![Source version 15.00.00](docs/assets/badges/version.svg)](https://github.com/paulkakell/timeboardapp/releases/tag/v15.00.00)
+[![Source version 15.00.01](docs/assets/badges/version.svg)](https://github.com/paulkakell/timeboardapp/releases/tag/v15.00.01)
 [![CI on main](https://github.com/paulkakell/timeboardapp/actions/workflows/audit.yml/badge.svg?branch=main&event=push)](https://github.com/paulkakell/timeboardapp/actions/workflows/audit.yml?query=branch%3Amain)
 [![Tested Python 3.12 and 3.13](https://img.shields.io/badge/python-3.12%20%7C%203.13-blue)](https://github.com/paulkakell/timeboardapp/blob/main/.github/workflows/audit.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-blue)](https://github.com/paulkakell/timeboardapp/blob/main/LICENSE)
@@ -22,7 +20,7 @@ You can now [route notifications through an existing task tag](#notification-tag
 ## Start locally
 
 ```sh
-git clone --branch v15.00.00 https://github.com/paulkakell/timeboardapp.git
+git clone --branch v15.00.01 https://github.com/paulkakell/timeboardapp.git
 cd timeboardapp
 cp .env.example .env
 # Linux example: match PUID and PGID in .env.
@@ -45,13 +43,13 @@ For automation, supply a single line from an access-controlled secret file on th
 docker compose exec -T timeboardapp python -m app.cli reset-admin --password-stdin < /protected/password-file
 ```
 
-Version 15.00.00 removes `--password`, `--print` and automatic password generation during recovery. Rotate any password previously captured in terminal history, logs or automation output.
+Version 15.00.00 removed `--password`, `--print` and automatic password generation during recovery. Rotate any password previously captured in terminal history, logs or automation output.
 
 ## Configuration and upgrades
 
 `TIMEBOARDAPP_SETTINGS` defaults to `/data/settings.yml`. `TIMEBOARDAPP_BASE_URL` sets the public application origin, for example `https://tasks.example.com`; it is required for password-reset links, the private GPT schema, and native MCP. MCP requires publicly trusted HTTPS with no path prefix. Set application display time in `app.timezone`; container `TZ` alone does not change it. Email, logging, WNS, and backup settings are database-backed administrator settings, seeded from legacy YAML where applicable.
 
-Before upgrading, back up the full SQLite database and settings consistently and retain the previous source/image. In your existing checkout, fetch tags and select the release with `git fetch origin --tags` and `git switch --detach v15.00.00`, then run `docker compose up -d --build --force-recreate`. To follow current source instead, use `git switch main` and `git pull --ff-only origin main` before rebuilding. Preserve local configuration and review local edits before changing revisions. Compose builds the image locally from the checkout; `docker compose pull` or a container restart alone does not install this source release. Startup adds optional notification tag and label fields to the database. The [MCP setup guide](MCP_TESTING.md#enable-mcp-on-an-existing-docker-deployment) covers enabling it on an existing deployment.
+Before upgrading, back up the full SQLite database and settings consistently and retain the previous source/image. In your existing checkout, fetch tags and select the release with `git fetch origin --tags` and `git switch --detach v15.00.01`, then run `docker compose up -d --build --force-recreate`. To follow current source instead, use `git switch main` and `git pull --ff-only origin main` before rebuilding. Preserve local configuration and review local edits before changing revisions. Compose builds the image locally from the checkout; `docker compose pull` or a container restart alone does not install this source release. Upgrading from before 15.00.00 adds optional notification tag and label fields at startup. The [MCP setup guide](MCP_TESTING.md#enable-mcp-on-an-existing-docker-deployment) covers enabling it on an existing deployment.
 
 Since 00.13.00, the source uses Argon2id for new passwords, with transparent migration from existing PBKDF2-SHA256 hashes on successful login. Upgrades from before 00.13.00 invalidate existing JWTs/browser sessions; sign in again. Password changes/resets invalidate issued credentials. A rollback to a pre-00.13.00 image also needs the matching pre-upgrade database/settings snapshot because the old password library cannot read migrated Argon2id hashes. Back up and test restoration before updating production.
 
@@ -92,7 +90,7 @@ pip install --require-hashes -r requirements.txt -r requirements-dev.txt
 # Configure a writable TIMEBOARDAPP_SETTINGS and local database.path.
 python -m pytest -q
 python -m pip_audit --format=json
-python -m bandit -r app -ll
+python -m bandit -r app -l
 python scripts/sync_docs.py --check
 python scripts/release_metadata.py --check
 ```

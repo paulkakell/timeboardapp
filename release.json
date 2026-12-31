@@ -1,9 +1,9 @@
 {
   "date": "2026-12-31",
-  "previous_version": "00.14.01",
-  "change_type": "breaking",
-  "breaking_changes": true,
-  "pull_request": 58,
+  "previous_version": "15.00.00",
+  "change_type": "fix",
+  "breaking_changes": false,
+  "pull_request": 61,
   "python_versions": [
     "3.12",
     "3.13"

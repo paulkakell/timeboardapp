@@ -1,6 +1,6 @@
 FROM python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 
-LABEL org.opencontainers.image.version="15.00.00" \
+LABEL org.opencontainers.image.version="15.00.01" \
       org.opencontainers.image.source="https://github.com/paulkakell/timeboardapp" \
       org.opencontainers.image.licenses="MIT"
 ARG VCS_REF

@@ -749,11 +749,9 @@ def _send_webhook(*, config: dict, payload: dict) -> None:
     headers: dict[str, str] = {"Content-Type": "application/json"}
     secret = str(config.get("secret") or "").strip()
     if secret:
-        secret_header = "X-TimeboardApp-Secret"
-        legacy_secret_header = secret_header.replace("App", "")
-        headers[secret_header] = secret
-        # Backward-compatibility: also send the legacy header name.
-        headers[legacy_secret_header] = secret
+        # Existing receivers may still require the legacy name.
+        headers["X-TimeboardApp-Secret"] = secret
+        headers["X-Timeboard-Secret"] = secret
 
     data = json.dumps(payload).encode("utf-8")
     _http_request(url=url, headers=headers, data=data)
@@ -783,7 +781,6 @@ def _send_generic_api(*, config: dict, payload: dict) -> None:
 
 def _wns_get_access_token(*, package_sid: str, client_secret: str) -> str:
     """Return a WNS access token using OAuth client_credentials."""
-    token_url = "https://login.live.com/accesstoken.srf"
     form = {
         "grant_type": "client_credentials",
         "client_id": package_sid,
@@ -792,7 +789,7 @@ def _wns_get_access_token(*, package_sid: str, client_secret: str) -> str:
     }
     data = parse.urlencode(form).encode("utf-8")
     status, body = _http_request(
-        url=token_url,
+        url="https://login.live.com/accesstoken.srf",
         headers={"Content-Type": "application/x-www-form-urlencoded"},
         data=data,
         timeout=10,
@@ -1118,22 +1115,15 @@ class _AsyncNotificationDispatcher:
             except queue.Empty:
                 continue
 
-            if job is None:
-                try:
-                    self._q.task_done()
-                except Exception:
-                    pass
-                break
-
             try:
+                if job is None:
+                    break
                 _process_notification_send_job(job)
-            except Exception:
-                logger.exception("Unhandled exception in async notification worker")
+            except Exception as exc:
+                logger.error("Notification worker failed (%s)", type(exc).__name__)
             finally:
-                try:
-                    self._q.task_done()
-                except Exception:
-                    pass
+                # Exactly one acknowledgement for every get, including stop signals.
+                self._q.task_done()
 
 
 _DISPATCHER: _AsyncNotificationDispatcher | None = None
@@ -1173,8 +1163,7 @@ def _process_notification_send_job(job: _NotificationSendJob) -> None:
     """Execute a single queued send and persist delivery result on the event."""
 
     SessionMaker = sessionmaker(bind=job.engine, autocommit=False, autoflush=False)
-    db = SessionMaker()
-    try:
+    with SessionMaker() as db:
         ev = db.query(NotificationEvent).filter_by(id=int(job.event_id), user_id=int(job.user_id)).first()
         if not ev:
             return
@@ -1261,11 +1250,6 @@ def _process_notification_send_job(job: _NotificationSendJob) -> None:
         ev.delivery_error = None
         ev.delivered_at_utc = _now_utc_naive()
         _commit_with_retry(db)
-    finally:
-        try:
-            db.close()
-        except Exception:
-            pass
 
 
 def notify_task_event(

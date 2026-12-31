@@ -2,7 +2,7 @@
 
 ## Version identity
 
-The authoritative version is `APP_VERSION` in `app/version.py`. Use two digits for each component (release.feature.fix). This release advances directly from `00.14.01` to `15.00.00`. Its Git tag is `v15.00.00`. The npm manifests use the equivalent unpadded `15.0.0`.
+The authoritative version is `APP_VERSION` in `app/version.py`. Use two digits for each component (release.feature.fix). The current fix release advances from `15.00.00` to [15.00.01](RELEASE_NOTES_15.00.01.md). Its Git tag is `v15.00.01`. The npm manifests use `15.0.1`.
 
 A change to the release component can introduce breaking behavior. Document migration and rollback steps with the change. A feature release adds compatible capabilities and a fix release preserves the interface. See the [15.00.00 release notes](RELEASE_NOTES_15.00.00.md) for the administrator recovery change, notification fields and recurrence limits.
 
@@ -39,6 +39,8 @@ and its safety tests remain in source. Current numbered patches use the normal
 checked main-branch release process, not the preview publisher.
 
 ## Rollback
+
+For 15.00.01, keep the 15.00.00 image, settings and a consistent database backup. No schema change separates these builds. To revert, stop writes, preserve current data, restore the previous image and check login, reminders and notification delivery. The earlier version lacks the single-pass duration parser and the additional purge safeguards. Do not restore an older database over new writes.
 
 For 15.00.00, preserve the 00.14.01 image and a consistent backup of the full SQLite database, settings, environment and signing keys. The upgrade adds optional notification routing and display fields. The earlier code cannot use those settings. Before reverting, stop writes and preserve a second snapshot so recent changes can be reconciled. Restore the earlier image and matching state together, then check login, task schedules and notification routing. Reverting the database may also undo password changes and revocations. Review credentials and active connections before reopening access.
 

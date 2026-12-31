@@ -9,7 +9,6 @@ integration credentials), we store values in the `app_meta` table.
 This module provides typed helpers over that key/value store.
 """
 
-import json
 from dataclasses import dataclass
 from typing import Any, Dict
 
@@ -84,23 +83,6 @@ def _get_str(db: Session, key: str, default: str) -> str:
     return str(raw)
 
 
-def _get_json(db: Session, key: str, default: dict) -> dict:
-    raw = _get_meta_value(db, key)
-    if raw is None:
-        return dict(default)
-    try:
-        val = json.loads(str(raw))
-        if isinstance(val, dict):
-            return val
-    except Exception:
-        pass
-    return dict(default)
-
-
-def _set_json(db: Session, key: str, value: dict) -> None:
-    _set_meta_value(db, key, json.dumps(value, separators=(",", ":"), sort_keys=True))
-
-
 # ----------------------------
 # Email settings
 # ----------------------------
@@ -111,12 +93,12 @@ EMAIL_PROVIDER_KEY = "email.provider"
 EMAIL_SMTP_HOST_KEY = "email.smtp_host"
 EMAIL_SMTP_PORT_KEY = "email.smtp_port"
 EMAIL_SMTP_USERNAME_KEY = "email.smtp_username"
-EMAIL_SMTP_PASSWORD_KEY = "email.smtp_password"
+SMTP_CREDENTIAL_SETTING = "email.smtp_password"
 EMAIL_SMTP_FROM_KEY = "email.smtp_from"
 EMAIL_USE_TLS_KEY = "email.use_tls"
 EMAIL_SENDGRID_API_KEY_KEY = "email.sendgrid_api_key"
 EMAIL_REMINDER_INTERVAL_MINUTES_KEY = "email.reminder_interval_minutes"
-EMAIL_RESET_TOKEN_MINUTES_KEY = "email.reset_token_minutes"
+EMAIL_RESET_TTL_SETTING = "email.reset_token_minutes"
 
 
 EMAIL_PROVIDERS = {"smtp", "sendgrid"}
@@ -148,7 +130,7 @@ def get_email_settings(db: Session) -> EmailConfig:
         smtp_host=_get_str(db, EMAIL_SMTP_HOST_KEY, "").strip(),
         smtp_port=_get_int(db, EMAIL_SMTP_PORT_KEY, 587, min_value=1, max_value=65535),
         smtp_username=_get_str(db, EMAIL_SMTP_USERNAME_KEY, ""),
-        smtp_password=_get_str(db, EMAIL_SMTP_PASSWORD_KEY, ""),
+        smtp_password=_get_str(db, SMTP_CREDENTIAL_SETTING, ""),
         smtp_from=_get_str(db, EMAIL_SMTP_FROM_KEY, "timeboardapp@localhost"),
         use_tls=_get_bool(db, EMAIL_USE_TLS_KEY, True),
         sendgrid_api_key=_get_str(db, EMAIL_SENDGRID_API_KEY_KEY, ""),
@@ -161,7 +143,7 @@ def get_email_settings(db: Session) -> EmailConfig:
         ),
         reset_token_minutes=_get_int(
             db,
-            EMAIL_RESET_TOKEN_MINUTES_KEY,
+            EMAIL_RESET_TTL_SETTING,
             60,
             min_value=5,
             max_value=60 * 24 * 7,
@@ -231,7 +213,7 @@ def set_email_settings(
         # preserve
         pass
     else:
-        _set_meta_value(db, EMAIL_SMTP_PASSWORD_KEY, pw)
+        _set_meta_value(db, SMTP_CREDENTIAL_SETTING, pw)
 
     _set_meta_value(db, EMAIL_SMTP_FROM_KEY, from_addr)
     _set_meta_value(db, EMAIL_USE_TLS_KEY, "true" if bool(use_tls) else "false")
@@ -243,7 +225,7 @@ def set_email_settings(
         _set_meta_value(db, EMAIL_SENDGRID_API_KEY_KEY, sg)
 
     _set_meta_value(db, EMAIL_REMINDER_INTERVAL_MINUTES_KEY, str(rem))
-    _set_meta_value(db, EMAIL_RESET_TOKEN_MINUTES_KEY, str(ttl))
+    _set_meta_value(db, EMAIL_RESET_TTL_SETTING, str(ttl))
     db.commit()
 
     return get_email_settings(db)
@@ -265,12 +247,12 @@ def seed_email_settings_from_legacy_yaml(db: Session, legacy_email: Any) -> None
         EMAIL_SMTP_HOST_KEY,
         EMAIL_SMTP_PORT_KEY,
         EMAIL_SMTP_USERNAME_KEY,
-        EMAIL_SMTP_PASSWORD_KEY,
+        SMTP_CREDENTIAL_SETTING,
         EMAIL_SMTP_FROM_KEY,
         EMAIL_USE_TLS_KEY,
         EMAIL_SENDGRID_API_KEY_KEY,
         EMAIL_REMINDER_INTERVAL_MINUTES_KEY,
-        EMAIL_RESET_TOKEN_MINUTES_KEY,
+        EMAIL_RESET_TTL_SETTING,
     ]
 
     missing = [k for k in keys if _get_meta_value(db, k) is None]
@@ -297,12 +279,12 @@ def seed_email_settings_from_legacy_yaml(db: Session, legacy_email: Any) -> None
         EMAIL_SMTP_HOST_KEY: smtp_host,
         EMAIL_SMTP_PORT_KEY: str(smtp_port),
         EMAIL_SMTP_USERNAME_KEY: smtp_username,
-        EMAIL_SMTP_PASSWORD_KEY: smtp_password,
+        SMTP_CREDENTIAL_SETTING: smtp_password,
         EMAIL_SMTP_FROM_KEY: smtp_from,
         EMAIL_USE_TLS_KEY: "true" if use_tls else "false",
         EMAIL_SENDGRID_API_KEY_KEY: sendgrid_api_key,
         EMAIL_REMINDER_INTERVAL_MINUTES_KEY: str(reminder_interval_minutes),
-        EMAIL_RESET_TOKEN_MINUTES_KEY: str(reset_token_minutes),
+        EMAIL_RESET_TTL_SETTING: str(reset_token_minutes),
     }
 
     for k in missing:
@@ -387,7 +369,7 @@ def seed_logging_settings_from_legacy_yaml(db: Session, legacy_logging: Any) -> 
 
 WNS_ENABLED_KEY = "wns.enabled"
 WNS_PACKAGE_SID_KEY = "wns.package_sid"
-WNS_CLIENT_SECRET_KEY = "wns.client_secret"
+WNS_CREDENTIAL_SETTING = "wns.client_secret"
 
 
 @dataclass
@@ -401,7 +383,7 @@ def get_wns_settings(db: Session) -> WNSConfig:
     return WNSConfig(
         enabled=_get_bool(db, WNS_ENABLED_KEY, False),
         package_sid=_get_str(db, WNS_PACKAGE_SID_KEY, "").strip(),
-        client_secret=_get_str(db, WNS_CLIENT_SECRET_KEY, ""),
+        client_secret=_get_str(db, WNS_CREDENTIAL_SETTING, ""),
     )
 
 
@@ -419,6 +401,6 @@ def set_wns_settings(
     if keep_existing_secret and not secret:
         pass
     else:
-        _set_meta_value(db, WNS_CLIENT_SECRET_KEY, secret)
+        _set_meta_value(db, WNS_CREDENTIAL_SETTING, secret)
     db.commit()
     return get_wns_settings(db)

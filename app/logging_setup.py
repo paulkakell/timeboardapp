@@ -50,16 +50,11 @@ class DailyDateFileHandler(logging.Handler):
         self._stream = open(path, "a", encoding="utf-8", buffering=1)
 
     def _close_stream(self) -> None:
-        if self._stream:
-            try:
-                self._stream.flush()
-            except Exception:
-                pass
-            try:
-                self._stream.close()
-            except Exception:
-                pass
-        self._stream = None
+        # TextIO.close flushes buffered writes. Detach first so a failed
+        # close cannot leave the handler pointing at a broken stream.
+        stream, self._stream = self._stream, None
+        if stream is not None:
+            stream.close()
 
     def emit(self, record: logging.LogRecord) -> None:
         try:
@@ -84,9 +79,11 @@ class DailyDateFileHandler(logging.Handler):
                 self.handleError(record)
 
     def close(self) -> None:
-        with self._lock:
-            self._close_stream()
-        super().close()
+        try:
+            with self._lock:
+                self._close_stream()
+        finally:
+            super().close()
 
 
 _FILE_HANDLER: DailyDateFileHandler | None = None
@@ -183,8 +180,7 @@ def purge_old_logs(*, retention_days: int, log_dir: Path | None = None, now: dat
             if mtime < cutoff:
                 p.unlink(missing_ok=True)
                 deleted += 1
-        except Exception:
-            # best-effort
-            continue
+        except (OSError, OverflowError, ValueError) as exc:
+            logging.getLogger(__name__).warning("Could not expire a log file (%s)", type(exc).__name__)
 
     return deleted

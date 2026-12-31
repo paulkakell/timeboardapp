@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta, timezone
 
+import json
+
 import pytest
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
@@ -179,6 +181,10 @@ def test_dunder_demo_reset_seeds_org_chart_tasks_and_notifications(settings_tmp,
         assert int(res.get("users_created") or 0) >= 10
         assert int(res.get("tasks_created") or 0) >= 5
         assert int(res.get("notifications_created") or 0) >= 1
+
+        demo = db.query(UserNotificationService).filter_by(service_type="gotify").one()
+        assert not demo.enabled
+        assert "token" not in json.loads(demo.config_json)
 
         # Manager/subordinate relationship should exist.
         michael = db.query(User).filter(User.username == "michael").first()

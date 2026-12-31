@@ -3,6 +3,7 @@ from __future__ import annotations
 from .clock import utc_now, utc_from_timestamp
 
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
@@ -503,9 +504,8 @@ def purge_backup_files(
             if mtime < cutoff:
                 p.unlink(missing_ok=True)
                 deleted += 1
-        except Exception:
-            # Best-effort purge; ignore files we can't stat/delete.
-            continue
+        except (OSError, OverflowError, ValueError) as exc:
+            logging.getLogger(__name__).warning("Could not expire a backup file (%s)", type(exc).__name__)
 
     return deleted
 

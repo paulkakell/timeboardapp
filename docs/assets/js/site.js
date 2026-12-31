@@ -1,29 +1,35 @@
 (function () {
-  function ready(fn) {
-    if (document.readyState !== 'loading') {
-      fn();
-    } else {
-      document.addEventListener('DOMContentLoaded', fn);
-    }
+  // Loaded with defer. Leave the links visible if this script cannot run.
+  const toggle = document.querySelector('[data-nav-toggle]');
+  const nav = document.querySelector('[data-nav]');
+  if (!toggle || !nav) return;
+  const header = toggle.closest('.header');
+  const narrow = window.matchMedia('(max-width: 980px)');
+
+  function setOpen(open) {
+    nav.classList.toggle('open', open);
+    toggle.setAttribute('aria-expanded', String(open));
   }
 
-  ready(function () {
-    var btn = document.querySelector('[data-nav-toggle]');
-    var nav = document.querySelector('[data-nav]');
-    if (!btn || !nav) return;
-
-    btn.addEventListener('click', function () {
-      nav.classList.toggle('open');
-      var expanded = nav.classList.contains('open') ? 'true' : 'false';
-      btn.setAttribute('aria-expanded', expanded);
-    });
-
-    // Close menu when navigating
-    nav.addEventListener('click', function (e) {
-      if (e.target && e.target.tagName === 'A') {
-        nav.classList.remove('open');
-        btn.setAttribute('aria-expanded', 'false');
-      }
-    });
+  toggle.addEventListener('click', function () {
+    setOpen(!nav.classList.contains('open'));
   });
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && nav.classList.contains('open')) {
+      setOpen(false);
+      toggle.focus();
+    }
+  });
+  document.addEventListener('click', function (event) {
+    if (!header.contains(event.target) || event.target.closest('a')) setOpen(false);
+  });
+  document.addEventListener('focusin', function (event) {
+    if (!header.contains(event.target)) setOpen(false);
+  });
+  narrow.addEventListener('change', function () {
+    const restore = narrow.matches && nav.contains(document.activeElement);
+    setOpen(false);
+    if (restore) toggle.focus();
+  });
+  header.classList.add('has-menu');
 })();

@@ -204,7 +204,8 @@ def list_subordinate_user_ids(db: Session, *, manager_user_id: int) -> list[int]
         for (uid,) in rows:
             try:
                 sid = int(uid)
-            except Exception:
+            except (TypeError, ValueError, OverflowError):
+                logger.warning("Skipped an invalid subordinate ID")
                 continue
             if sid in seen:
                 continue
@@ -856,7 +857,8 @@ def _notify_task_followers_in_app(db: Session, *, task: Task, event_type: str) -
     for (uid,) in rows:
         try:
             fid = int(uid)
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
+            logger.warning("Skipped an invalid follower ID")
             continue
         if fid == int(task.user_id):
             continue
@@ -1446,6 +1448,17 @@ def complete_task(
 
 def purge_archived_tasks(db: Session) -> int:
     """Permanently delete archived tasks older than each user's purge window."""
+    try:
+        total_deleted = _purge_retained_rows(db)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return total_deleted
+
+
+def _purge_retained_rows(db: Session) -> int:
+    """Apply both retention policies in one transaction."""
     now = utc_now().replace(tzinfo=None)
     users = db.query(User).all()
     total_deleted = 0
@@ -1462,18 +1475,13 @@ def purge_archived_tasks(db: Session) -> int:
         total_deleted += int(count or 0)
 
         # Purge cleared in-app notifications on the same retention window.
-        try:
-            ncount = (
-                db.query(NotificationEvent)
-                .filter(NotificationEvent.user_id == int(u.id))
-                .filter(NotificationEvent.service_type == IN_APP_SERVICE_TYPE)
-                .filter(NotificationEvent.cleared_at_utc.is_not(None))
-                .filter(NotificationEvent.cleared_at_utc < cutoff)
-                .delete(synchronize_session=False)
-            )
-            total_deleted += int(ncount or 0)
-        except Exception:
-            # If the notification schema isn't present yet, ignore.
-            pass
-    db.commit()
+        ncount = (
+            db.query(NotificationEvent)
+            .filter(NotificationEvent.user_id == int(u.id))
+            .filter(NotificationEvent.service_type == IN_APP_SERVICE_TYPE)
+            .filter(NotificationEvent.cleared_at_utc.is_not(None))
+            .filter(NotificationEvent.cleared_at_utc < cutoff)
+            .delete(synchronize_session=False)
+        )
+        total_deleted += int(ncount or 0)
     return total_deleted

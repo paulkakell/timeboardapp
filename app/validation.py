@@ -453,6 +453,7 @@ class _ValidationFixture:
         return f"Created isolated validation users with prefix {self.prefix}; cleanup is scoped to this prefix."
 
     def cleanup(self) -> None:
+        incomplete = False
         try:
             for service_id in [self.created_notify_service_id]:
                 if service_id and self.admin:
@@ -460,11 +461,13 @@ class _ValidationFixture:
                         delete_user_notification_service(self.db, user_id=int(self.admin.id), service_id=int(service_id))
                     except Exception:
                         self.db.rollback()
+                        incomplete = True
             for user_id in list(self.created_user_ids):
                 try:
                     delete_user(self.db, user_id=int(user_id))
                 except Exception:
                     self.db.rollback()
+                    incomplete = True
             notify_patterns = [f"notify:u{uid}:%" for uid in self.created_user_ids]
             q = self.db.query(Tag).filter(Tag.name.like(f"{self.prefix}%"))
             if notify_patterns:
@@ -472,13 +475,13 @@ class _ValidationFixture:
                     or_(Tag.name.like(f"{self.prefix}%"), *[Tag.name.like(pattern) for pattern in notify_patterns])
                 )
             for tag in q.all():
-                try:
-                    self.db.delete(tag)
-                except Exception:
-                    pass
+                self.db.delete(tag)
             self.db.commit()
         except Exception:
             self.db.rollback()
+            raise RuntimeError("Could not clean up validation records") from None
+        if incomplete:
+            raise RuntimeError("Some validation records could not be removed")
 
     def require_ready(self) -> tuple[User, User, User]:
         if not self.admin or not self.manager or not self.subordinate:
@@ -805,8 +808,9 @@ def run_admin_validation(
         try:
             fixture.cleanup()
             report.add("Feature validation", "Isolated validation fixture cleanup", "PASS", "Temporary validation records were removed.")
-        except Exception as exc:
-            report.add("Feature validation", "Isolated validation fixture cleanup", "FAIL", str(exc))
+        except Exception:
+            report.add("Feature validation", "Isolated validation fixture cleanup", "FAIL",
+                       "Cleanup failed. Check for remaining temporary validation records.")
 
     _run_check(report, "External integrations", "Email delivery mode", _check_email_mode)
     _run_check(report, "External integrations", "Notification delivery channel registry", _check_notification_delivery_modes)
