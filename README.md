@@ -6,6 +6,8 @@ A self-hosted task board for recurring work. Schedule the next task eight hours 
 
 You can now [route notifications through an existing task tag](#notification-tags) and choose a friendly name for its badge. This release updates dependencies, limits recurrence input and keeps desktop and mobile redirects on the same site.
 
+**After v15.00.00** · The [single-pass duration parser](https://github.com/paulkakell/timeboardapp/pull/60) is on `main`. Both versions limit recurrence fields to 255 characters. To include this change, build from the checked `main` revision. The v15.00.00 archives predate it.
+
 **Before upgrading**, back up the database and settings. Administrator recovery has changed. Update any [password reset scripts](#administrator-recovery) before rebuilding.
 
 <!-- release-badges:start -->

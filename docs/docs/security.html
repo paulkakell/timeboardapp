@@ -8,6 +8,8 @@
 <a href="https://timeboardapp.com/docs/chatgpt.html"><img src="https://img.shields.io/badge/ChatGPT-private%20GPT%20Actions-blue" alt="Private GPT Actions" height="20"></a>
 <a href="https://timeboardapp.com/docs/chatgpt.html#native-mcp"><img src="https://img.shields.io/badge/MCP-opt--in-blue" alt="Native MCP (opt-in)" height="20"></a></div></div></section>
 <!-- release-badges:end --><section class="hero"><div class="container"><h1>Security and limitations</h1><p class="lead">Controls in the reviewed source and responsibilities that remain with operators.</p></div></section><section class="section"><div class="container">
+<h2>Duration parsing on main</h2>
+<p><a href="https://github.com/paulkakell/timeboardapp/pull/60">The parser update after v15.00.00</a> reads each number and unit in one pass. Both versions limit each recurrence field to 255 characters. See the <a href="deployment.html#upgrade">upgrade guide</a> for how to include the change.</p>
 <h2>Changes in 15.00.00</h2>
 <ul class="list">
   <li>Desktop and mobile view switches return to a local path or the dashboard.</li>
